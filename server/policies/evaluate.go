@@ -219,3 +219,12 @@ func Evaluate(p Policy, s Snapshot, now time.Time) Decision {
 	}
 	return finish(humans)
 }
+
+// ValidIdentifier checks the bounded opaque identifier format used by the evaluator.
+func ValidIdentifier(s string) bool { return validID(s) }
+
+// ValidObjectID checks a full, nonzero Git object ID, not its existence.
+func ValidObjectID(s string) bool { return validObject(s) }
+
+// ValidRevision checks structural validity, not authenticity or freshness.
+func ValidRevision(r Revision) bool { return validRevision(r) }
