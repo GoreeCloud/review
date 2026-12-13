@@ -2,14 +2,14 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-13T23:17:58Z |
-| Status | Planning baseline |
+| Last edited | 2026-12-13T23:25:44Z |
+| Status | Development candidate |
 
 ## Implemented
 
-None. This is a planning baseline.
+Development candidate: offline policy evaluator with repository/change/ref/source/base/policy matching, independent human quorum, check producer and integrated candidate matching, expiry and deterministic denial reasons. Synthetic tests only; no live authority. See [policy engine](POLICY-ENGINE.md).
 
 ## Planned
 

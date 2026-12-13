@@ -1,0 +1,36 @@
+name: Review engine
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  review-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Verify source and format
+        run: |
+          test -s LICENSE && test -s AGENTS.md
+          test -z "$(gofmt -l server)"
+          git diff --check
+          test "$(go list -m all)" = 'github.com/GoreeCloud/review'
+      - name: Static and functional checks
+        run: |
+          go vet ./...
+          go test -count=1 -race -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out
+          go build ./...
