@@ -19,8 +19,15 @@ func initial() Event {
 	return Event{ID: "create", Kind: Created, At: now, Revision: rev(), Author: "author", Open: true}
 }
 func event(h *History, id string, k Kind) Event {
-	v, s := h.Snapshot()
-	return Event{ID: id, Kind: k, At: now, Revision: s.Revision, ExpectedVersion: v}
+	v, reviewEpoch, checkEpoch, s := h.Context()
+	e := Event{ID: id, Kind: k, At: now, Revision: s.Revision, ExpectedVersion: v}
+	if k == ReviewRecorded {
+		e.EvidenceEpoch = reviewEpoch
+	}
+	if k == CheckRecorded {
+		e.EvidenceEpoch = checkEpoch
+	}
+	return e
 }
 func appendOK(t *testing.T, h *History, e Event) {
 	t.Helper()
@@ -285,5 +292,90 @@ func TestBounds(t *testing.T) {
 	}
 	if _, err := Replay([]Event{e}); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
+	}
+}
+
+func TestEvidenceEpochRoundTrips(t *testing.T) {
+	for _, kind := range []Kind{RevisionChanged, StatusChanged, CandidateChanged} {
+		t.Run(string(kind), func(t *testing.T) {
+			h := newHistory(t)
+			ready(t, h)
+			oldReview := event(h, "late-review", ReviewRecorded)
+			oldReview.Actor = "human"
+			oldReview.ReviewState = policies.Approved
+			oldCheck := event(h, "late-check", CheckRecorded)
+			oldCheck.CheckName = "ci"
+			oldCheck.Producer = "producer"
+			oldCheck.Candidate = strings.Repeat("c", 40)
+			oldCheck.Passed = true
+			switch kind {
+			case RevisionChanged:
+				e := event(h, "away", kind)
+				e.Revision.Head = strings.Repeat("d", 40)
+				appendOK(t, h, e)
+				e = event(h, "back", kind)
+				e.Revision = rev()
+				appendOK(t, h, e)
+			case StatusChanged:
+				appendOK(t, h, event(h, "close", kind))
+				e := event(h, "reopen", kind)
+				e.Open = true
+				appendOK(t, h, e)
+			case CandidateChanged:
+				e := event(h, "away", kind)
+				e.Candidate = strings.Repeat("d", 40)
+				appendOK(t, h, e)
+			}
+			e := event(h, "new-candidate", CandidateChanged)
+			e.Candidate = strings.Repeat("c", 40)
+			appendOK(t, h, e)
+			v, reviewEpoch, checkEpoch, _ := h.Context()
+			oldReview.ExpectedVersion = v
+			oldCheck.ExpectedVersion = v
+			before := h.Events()
+			if kind != CandidateChanged {
+				if !errors.Is(h.Append(oldReview), ErrInvalid) {
+					t.Fatal("old review epoch accepted")
+				}
+			} else if reviewEpoch != oldReview.EvidenceEpoch {
+				t.Fatal("candidate change reset review epoch")
+			}
+			if !errors.Is(h.Append(oldCheck), ErrInvalid) {
+				t.Fatal("old check epoch accepted")
+			}
+			if !reflect.DeepEqual(before, h.Events()) || isReady(h) {
+				t.Fatal("invalid observation changed state")
+			}
+			if kind != CandidateChanged {
+				oldReview.EvidenceEpoch = reviewEpoch
+				appendOK(t, h, oldReview)
+			}
+			oldCheck.ExpectedVersion, _, _, _ = h.Context()
+			oldCheck.EvidenceEpoch = checkEpoch
+			appendOK(t, h, oldCheck)
+			if !isReady(h) {
+				t.Fatal("fresh observations refused")
+			}
+			replayed, err := Replay(h.Events())
+			if err != nil {
+				t.Fatal(err)
+			}
+			v1, r1, c1, s1 := h.Context()
+			v2, r2, c2, s2 := replayed.Context()
+			if v1 != v2 || r1 != r2 || c1 != c2 || !reflect.DeepEqual(s1, s2) {
+				t.Fatal("epoch replay mismatch")
+			}
+		})
+	}
+}
+func TestMissingEvidenceEpoch(t *testing.T) {
+	h := newHistory(t)
+	ready(t, h)
+	e := event(h, "missing-epoch", ReviewRecorded)
+	e.Actor = "human"
+	e.ReviewState = policies.Approved
+	e.EvidenceEpoch = 0
+	if !errors.Is(h.Append(e), ErrInvalid) {
+		t.Fatal("missing epoch accepted")
 	}
 }

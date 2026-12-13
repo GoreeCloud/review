@@ -37,31 +37,36 @@ var (
 type Event struct {
 	ID              string
 	ExpectedVersion uint64
-	Kind            Kind
-	At              time.Time
-	Revision        policies.Revision
-	Author          string
-	Open            bool
-	Draft           bool
-	Conflicted      bool
-	Candidate       string
-	Actor           string
-	ReviewState     policies.ReviewState
-	CheckName       string
-	Producer        string
-	Passed          bool
+	// EvidenceEpoch identifies the review or check observation context.
+	// Preserve the original epoch when evidence arrives or is retried.
+	EvidenceEpoch uint64
+	Kind          Kind
+	At            time.Time
+	Revision      policies.Revision
+	Author        string
+	Open          bool
+	Draft         bool
+	Conflicted    bool
+	Candidate     string
+	Actor         string
+	ReviewState   policies.ReviewState
+	CheckName     string
+	Producer      string
+	Passed        bool
 }
 
 // History is a single-change in-memory aggregate. The mutex only serializes
 // callers inside this process. Persisted replay requires a trusted event stream;
 // it is not a durable transaction, signature, or protection against deletion.
 type History struct {
-	mu       sync.RWMutex
-	events   []Event
-	ids      map[string]struct{}
-	snapshot policies.Snapshot
-	reviews  map[string]policies.Review
-	checks   map[string]policies.Check
+	mu          sync.RWMutex
+	events      []Event
+	ids         map[string]struct{}
+	snapshot    policies.Snapshot
+	reviews     map[string]policies.Review
+	checks      map[string]policies.Check
+	reviewEpoch uint64
+	checkEpoch  uint64
 }
 
 func New(created Event) (*History, error) {
@@ -99,6 +104,8 @@ func (h *History) clearEvidence() {
 	clear(h.reviews)
 	clear(h.checks)
 	h.snapshot.Candidate = ""
+	h.reviewEpoch = uint64(len(h.events)) + 1
+	h.checkEpoch = h.reviewEpoch
 }
 
 // Append applies one event iff the expected version matches. Events are never
@@ -147,6 +154,8 @@ func (h *History) Append(e Event) error {
 			return ErrInvalid
 		}
 		*s = policies.Snapshot{Revision: e.Revision, Author: e.Author, Open: e.Open, Draft: e.Draft, Conflicted: e.Conflicted}
+		h.reviewEpoch = 1
+		h.checkEpoch = 1
 	case RevisionChanged:
 		r := s.Revision
 		if e != base || !s.Open || e.Revision == r || e.Revision.Repository != r.Repository || e.Revision.Change != r.Change ||
@@ -163,6 +172,7 @@ func (h *History) Append(e Event) error {
 		}
 		s.Candidate = e.Candidate
 		clear(h.checks)
+		h.checkEpoch = uint64(len(h.events)) + 1
 	case StatusChanged:
 		base.Open = e.Open
 		base.Draft = e.Draft
@@ -175,6 +185,7 @@ func (h *History) Append(e Event) error {
 		s.Conflicted = e.Conflicted
 		h.clearEvidence()
 	case ReviewRecorded:
+		base.EvidenceEpoch = h.reviewEpoch
 		base.Actor = e.Actor
 		base.ReviewState = e.ReviewState
 		if e != base || !s.Open || !policies.ValidIdentifier(e.Actor) || (e.ReviewState != policies.Approved && e.ReviewState != policies.ChangesRequested && e.ReviewState != policies.Revoked) {
@@ -185,6 +196,7 @@ func (h *History) Append(e Event) error {
 		}
 		h.reviews[e.Actor] = policies.Review{Actor: e.Actor, Revision: e.Revision, State: e.ReviewState, ObservedAt: e.At}
 	case CheckRecorded:
+		base.EvidenceEpoch = h.checkEpoch
 		base.CheckName = e.CheckName
 		base.Producer = e.Producer
 		base.Candidate = e.Candidate
@@ -215,6 +227,14 @@ func (h *History) Events() []Event {
 // Snapshot returns a consistent version and defensive copy of the latest
 // projection. A successful evaluation remains advisory.
 func (h *History) Snapshot() (uint64, policies.Snapshot) {
+	v, _, _, s := h.Context()
+	return v, s
+}
+
+// Context returns version, review epoch, check epoch and projection atomically.
+// Trusted evidence producers must bind the applicable epoch when observing
+// evidence, not look it up and relabel old observations at ingestion.
+func (h *History) Context() (uint64, uint64, uint64, policies.Snapshot) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	s := h.snapshot
@@ -227,5 +247,5 @@ func (h *History) Snapshot() (uint64, policies.Snapshot) {
 		s.Checks = append(s.Checks, v)
 	}
 	sortReviews(&s)
-	return uint64(len(h.events)), s
+	return uint64(len(h.events)), h.reviewEpoch, h.checkEpoch, s
 }
