@@ -1,0 +1,43 @@
+# Durable review storage
+
+| Document control | Value |
+| --- | --- |
+| Internal document revision | rev.1 |
+| External document version | 1.0.0 (document edition) |
+| Last edited | 2026-12-22T11:37:26Z |
+| Status | Development candidate; not deployed |
+
+`server/store/postgres` keeps each change's review history in PostgreSQL. It uses only Go's `database/sql`; the program that opens the pool chooses and pins the driver. No service, endpoint or deployment uses it yet.
+
+## Guarantees
+
+- **Exact-version writes.** An event is stored only at its expected version. Writers of one change are serialized by a row lock, across any number of processes. Losers receive `ErrConflict` and must reload and decide again.
+- **Safe retries.** If a commit is not confirmed, `Append` returns `ErrOutcomeUnknown`. Send the identical event again: it is stored once and reported as `AlreadyRecorded`. A changed event is refused.
+- **Verified reads.** Every load and every append checks the whole history: order, digests, canonical encoding, event identifiers, head position and the review rules themselves. Damage returns `ErrIntegrity` and stops further writes to that change. Do not repair it by deleting records.
+- **Append-only.** Triggers refuse updates, deletes and truncation. Constraints recompute each digest and require each event to name the one stored before it.
+- **Durable acknowledgement.** Each append sets `synchronous_commit` on, whatever the server default.
+
+## Limits
+
+- The store does not authenticate actors or evidence. Callers must do that first.
+- Inside the database, an administrator can disable triggers and rewrite a complete, valid-looking history or cut its newest events. Keep `Result.Head` checkpoints somewhere the database administrator cannot change, and pass them to `Load`. No checkpoint export exists yet.
+- An append rereads the full history, up to 10,000 events. One append at 9,999 events took about 0.3 seconds on a development server; this is one measurement, not a benchmark.
+- Event payloads contain reviewer identifiers and are permanent. Erasure and retention are not designed yet; do not store personal data in identifiers.
+
+## Set up
+
+1. As the schema owner, call `postgres.Migrate`. Applied migrations are recorded with SHA-256 checksums. A changed, missing or newer migration is refused. Never edit a released migration; add the next number.
+2. As the owner, apply `server/store/postgres/service-role.sql`, then grant `goreecloud_review_service` to the service's own login role. The service must not own the schema.
+3. In the service, call `postgres.New`. It fails unless the schema matches the build exactly.
+
+## Back up and restore
+
+`pg_dump` and `psql` restore the schema, history and protections; roles are cluster-wide, so create `goreecloud_review_service` before restoring to a new server. After any restore, load each change with its latest external checkpoint. A backup older than the checkpoint is refused.
+
+## Record format 1
+
+The payload is one JSON object with fixed field order, UTC timestamps and no optional fields. Only that exact form is accepted. Its digest is SHA-256 over the text `goreecloud-review/event/v1`, a zero byte, the previous 32-byte digest (zeros for the first event) and the payload. Any format change needs a new format number.
+
+## Tests
+
+Integration tests need a disposable PostgreSQL server and fail, rather than skip, without one. They create and drop databases, so never point them at real data. They are a separate Go module so the driver (`github.com/jackc/pgx/v5`, MIT) stays out of the product's dependencies. `.github/workflows/storage.yml` shows the exact setup.

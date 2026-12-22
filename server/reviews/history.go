@@ -100,8 +100,14 @@ func Replay(events []Event) (*History, error) {
 	return h, nil
 }
 
+// clearEvidence drops approvals and checks. Requests for changes are retained,
+// bound to the revision they were made on, until their reviewer answers them.
 func (h *History) clearEvidence() {
-	clear(h.reviews)
+	for actor, r := range h.reviews {
+		if r.State != policies.ChangesRequested {
+			delete(h.reviews, actor)
+		}
+	}
 	clear(h.checks)
 	h.snapshot.Candidate = ""
 	h.reviewEpoch = uint64(len(h.events)) + 1
@@ -112,6 +118,7 @@ func (h *History) clearEvidence() {
 // modified or removed. The exact current revision is required for every event
 // except an explicit revision transition. Switching away and back invalidates
 // prior approvals; changing candidate invalidates all prior check evidence.
+// Requests for changes survive every transition until their reviewer responds.
 func (h *History) Append(e Event) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

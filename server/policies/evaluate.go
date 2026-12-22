@@ -102,6 +102,10 @@ func validRevision(r Revision) bool {
 		validObject(r.Head) && validObject(r.Base) && len(r.Head) == len(r.Base) && r.PolicyVersion > 0
 }
 
+func sameChange(a, b Revision) bool {
+	return a.Repository == b.Repository && a.Change == b.Change && a.Target == b.Target
+}
+
 func fresh(at, now time.Time, age time.Duration) bool {
 	return !at.IsZero() && !at.After(now) && now.Sub(at) <= age
 }
@@ -170,6 +174,14 @@ func Evaluate(p Policy, s Snapshot, now time.Time) Decision {
 	humans := 0
 	for _, review := range s.Reviews {
 		kind, known := p.Reviewers[review.Actor]
+		// A review carried from an earlier revision by someone the current policy
+		// no longer lists has no authority. Roster edits change the policy version,
+		// so every such review is necessarily bound to an older revision.
+		if !known && validID(review.Actor) && !seen[review.Actor] && validRevision(review.Revision) &&
+			review.Revision.PolicyVersion < r.PolicyVersion && sameChange(review.Revision, r) {
+			seen[review.Actor] = true
+			continue
+		}
 		if !known || !validID(review.Actor) || seen[review.Actor] {
 			deny("ambiguous_or_unknown_review")
 			continue
@@ -183,13 +195,14 @@ func Evaluate(p Policy, s Snapshot, now time.Time) Decision {
 			deny("invalid_review_evidence")
 			continue
 		}
+		// A human request for changes blocks until that reviewer supersedes or
+		// revokes it, across new revisions and after approval evidence expires.
+		// Otherwise an author could discard an objection by pushing any commit.
+		if review.State == ChangesRequested && kind == Human && sameChange(review.Revision, r) {
+			deny("changes_requested")
+		}
 		if review.Revision != r {
 			continue
-		}
-		// A current human request for changes blocks until superseded or revoked,
-		// even after approval evidence expires.
-		if review.State == ChangesRequested && kind == Human {
-			deny("changes_requested")
 		}
 		if review.State == Approved && kind == Human && review.Actor != s.Author &&
 			fresh(review.ObservedAt, now, p.MaxEvidenceAge) {
