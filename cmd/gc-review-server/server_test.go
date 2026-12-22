@@ -236,7 +236,7 @@ func newEngine(t *testing.T) *engine {
 	for _, id := range []string{"review-app", "assistant", "unlisted"} {
 		register(e.record(append([]string{"person-client", "--client-id", id, "--kind", "native", "--redirect-uri", callback}, asked...)...), "")
 	}
-	for _, id := range []string{"ci", "sync"} {
+	for _, id := range []string{"review-ci", "review-sync"} {
 		register(e.record(append([]string{"service-client", "--client-id", id}, asked...)...), e.secret+id)
 	}
 	return e
@@ -414,7 +414,7 @@ func TestReviewWithRealIdentityEngine(t *testing.T) {
 	c := good()
 	c["database_url_file"] = d.serviceURL
 	c["identity"] = m{"issuer": e.issuer(), "secret_file": write(t, e.secret+"\n", 0o600), "ca_file": env(t, "REVIEW_TEST_IDENTITY_CA"),
-		"person_clients": []string{"review-app", "assistant"}, "service_clients": []string{"ci", "sync"}}
+		"person_clients": []string{"review-app", "assistant"}, "service_clients": []string{"review-ci", "review-sync"}}
 	c["administrators"] = []string{}
 	enroll := func(subject, name string) string {
 		t.Helper()
@@ -429,7 +429,7 @@ func TestReviewWithRealIdentityEngine(t *testing.T) {
 		ids[name] = enroll(e.person(name), "Synthetic "+name)
 	}
 	for _, name := range []string{"ci", "sync"} {
-		ids[name] = enroll(e.serviceSubject(name), "Synthetic "+name)
+		ids[name] = enroll(e.serviceSubject("review-"+name), "Synthetic "+name)
 	}
 	e.person("stranger")
 	c["administrators"] = []string{ids["admin"]}
@@ -477,9 +477,9 @@ func TestReviewWithRealIdentityEngine(t *testing.T) {
 	}
 	r.want(201, "", "POST", "/v1/changes", e.personToken("author", "review-app", "review.change.open"),
 		ref(m{"event_id": id(1), "target": target, "head": head, "base": strings.Repeat("b", 40), "draft": false}))
-	r.want(201, "", "POST", "/v1/observations/candidate", e.serviceToken("sync", "review.change.observe"),
+	r.want(201, "", "POST", "/v1/observations/candidate", e.serviceToken("review-sync", "review.change.observe"),
 		ref(m{"event_id": id(2), "check_epoch": 1, "head": head, "candidate": merge}))
-	r.want(201, "", "POST", "/v1/checks", e.serviceToken("ci", "review.check.write"),
+	r.want(201, "", "POST", "/v1/checks", e.serviceToken("review-ci", "review.check.write"),
 		ref(m{"event_id": id(3), "check_epoch": 2, "head": head, "candidate": merge, "name": "tests", "passed": true}))
 	decision := ref(m{"event_id": id(4), "review_epoch": 1, "head": head, "state": "approved"})
 	session := e.signIn("human", "review-app", "review.decision.write")
@@ -495,7 +495,7 @@ func TestReviewWithRealIdentityEngine(t *testing.T) {
 		"unlisted client":     {e.personToken("human", "unlisted", "review.decision.write"), "login_refused", 401},
 		"through an agent":    {e.personToken("human", "assistant", "review.decision.write"), "forbidden", 403},
 		"never enrolled":      {e.personToken("stranger", "review-app", "review.decision.write"), "forbidden", 403},
-		"service as reviewer": {e.serviceToken("ci", "review.decision.write"), "forbidden", 403},
+		"service as reviewer": {e.serviceToken("review-ci", "review.decision.write"), "forbidden", 403},
 	} {
 		if status, out := r.do("POST", "/v1/decisions", c.token, decision); status != c.status || out["code"] != c.code {
 			t.Errorf("%s: %d %v, want %d %s", name, status, out, c.status, c.code)

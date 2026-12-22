@@ -16,7 +16,7 @@ type m = map[string]any
 func good() m {
 	return m{"listen": "127.0.0.1:8080", "behind_local_proxy": true, "database_url_file": "/run/secrets/db", "human_clients": []string{"review-app"},
 		"administrators": []string{someActor}, "identity": m{"issuer": "https://identity.example/realms/personal", "secret_file": "/run/secrets/identity",
-			"person_clients": []string{"review-app", "assistant"}, "service_clients": []string{"ci"}}}
+			"person_clients": []string{"review-app", "assistant"}, "service_clients": []string{"review-ci"}}}
 }
 
 func write(t *testing.T, content string, mode os.FileMode) string {
@@ -42,7 +42,7 @@ func file(t *testing.T, c m) string {
 
 func TestConfiguration(t *testing.T) {
 	c, err := loadConfig(file(t, good()))
-	if err != nil || c.Listen != "127.0.0.1:8080" || c.Identity.ServiceClients[0] != "ci" {
+	if err != nil || c.Listen != "127.0.0.1:8080" || c.Identity.ServiceClients[0] != "review-ci" {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for name, change := range map[string]struct {
@@ -61,7 +61,7 @@ func TestConfiguration(t *testing.T) {
 		"both kinds of client":   {func(c m) { c["identity"].(m)["service_clients"] = []string{"assistant"} }, "listed twice"},
 		"bad client":             {func(c m) { c["identity"].(m)["service_clients"] = []string{"C I"} }, "not a valid client"},
 		"no human client":        {func(c m) { c["human_clients"] = []string{} }, "human_clients"},
-		"service as human":       {func(c m) { c["human_clients"] = []string{"ci"} }, "not one of the person_clients"},
+		"service as human":       {func(c m) { c["human_clients"] = []string{"review-ci"} }, "not one of the person_clients"},
 		"named administrator":    {func(c m) { c["administrators"] = []string{"jordan"} }, "not an actor ID"},
 		"repeated administrator": {func(c m) { c["administrators"] = []string{someActor, someActor} }, "listed twice"},
 	} {

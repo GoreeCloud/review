@@ -1,7 +1,5 @@
-github.com/GoreeCloud/mesh/examples/mesh-core-go v0.0.0-20261222100121-62e919c6614f h1:Dco2Gye1AJvzrACeSbyKhFQX6YahYX3sKejurdxpOEg=
-github.com/GoreeCloud/mesh/examples/mesh-core-go v0.0.0-20261222100121-62e919c6614f/go.mod h1:OF9O8rnNv+D/F+oMTBxEhP8+wLVkU6J//INftA3lL4o=
-github.com/GoreeCloud/mesh/examples/mesh-identity-go v0.0.0-20261222100121-62e919c6614f h1:iVi8ca6MTy+gRb/uXFpTKPtaBdTnoGhuycZqygt7Gxc=
-github.com/GoreeCloud/mesh/examples/mesh-identity-go v0.0.0-20261222100121-62e919c6614f/go.mod h1:qb0Mz7lglx7BrZ46phSzThOvwzt2RyRwyTXPK3kvS0A=
+github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0-20261222175423-dbe74f7568bc h1:h9bcjojWFpPNH4zIGipuNOM2y/fPTQ/MM8AUtO32Q54=
+github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0-20261222175423-dbe74f7568bc/go.mod h1:K3KtM4nwBlnQdptffgTFzCqKE85DNXLBeg6duT6/DFM=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

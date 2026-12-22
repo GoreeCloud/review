@@ -44,8 +44,9 @@ type config struct {
 }
 
 var (
-	actorID  = regexp.MustCompile(`^actor-[a-z2-7]{26}$`)
-	clientID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,99}$`)
+	actorID = regexp.MustCompile(`^actor-[a-z2-7]{26}$`)
+	// clientID is GoreeCloud Identity's own rule for client IDs.
+	clientID = regexp.MustCompile(`^[a-z][a-z0-9-]{2,63}$`)
 )
 
 // loadConfig reads and checks everything that can be checked without a network.
