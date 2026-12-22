@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T11:51:12Z |
+| Last edited | 2026-12-22T12:13:04Z |
 | Status | Development candidate; not deployed |
 
 `server/store/postgres` keeps each change's review history in PostgreSQL. It uses only Go's `database/sql`; the program that opens the pool chooses and pins the driver. No service, endpoint or deployment uses it yet.
@@ -22,17 +22,17 @@
 - The store does not authenticate actors or evidence. Callers must do that first.
 - Inside the database, an administrator can disable triggers and rewrite a complete, valid-looking history or cut its newest events. The [witness](WITNESS.md) keeps checkpoints on another machine to reveal this; without it running, such a rewrite goes unnoticed.
 - An append rereads the full history, up to 10,000 events. One append at 9,999 events took about 0.3 seconds on a development server; this is one measurement, not a benchmark.
-- Event payloads contain reviewer identifiers and are permanent. Erasure and retention are not designed yet; do not store personal data in identifiers.
+- Events are permanent. They may name people only by a registered random actor ID; see [personal data](PRIVACY.md) for erasure, other fields and proposed retention.
 
 ## Set up
 
 1. As the schema owner, call `postgres.Migrate`. Applied migrations are recorded with SHA-256 checksums. A changed, missing or newer migration is refused. Never edit a released migration; add the next number.
-2. As the owner, apply `server/store/postgres/service-role.sql`, then grant `goreecloud_review_service` to the service's own login role. The service must not own the schema.
+2. As the owner, apply `server/store/postgres/service-role.sql`, then grant `goreecloud_review_service` to the service's own login role. Apply it again after each migration. The service must not own the schema.
 3. In the service, call `postgres.New`. It fails unless the schema matches the build exactly.
 
 ## Back up and restore
 
-`pg_dump` and `psql` restore the schema, history and protections; roles are cluster-wide, so create `goreecloud_review_service` before restoring to a new server. After any restore, run the witness's `verify` command before using the database. It refuses a backup older than the last checkpoint.
+`pg_dump` and `psql` restore the schema, history and protections; roles are cluster-wide, so create the roles the backup refers to before restoring to a new server. After any restore, run the witness's `verify` command before using the database. It refuses a backup older than the last checkpoint. Then repeat every saved [erasure](PRIVACY.md).
 
 ## Record format 1
 
