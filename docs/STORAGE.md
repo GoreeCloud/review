@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T13:06:37Z |
+| Last edited | 2026-12-22T18:07:15Z |
 | Status | Development candidate; not deployed |
 
 `server/store/postgres` keeps each change's review history in PostgreSQL. It uses only Go's `database/sql`; the program that opens the pool chooses and pins the driver. No service, endpoint or deployment uses it yet.
@@ -27,8 +27,8 @@
 
 ## Set up
 
-1. As the schema owner, call `postgres.Migrate`. Applied migrations are recorded with SHA-256 checksums. A changed, missing or newer migration is refused. Never edit a released migration; add the next number.
-2. As the owner, apply `server/store/postgres/service-role.sql`, then grant `goreecloud_review_service` to the service's own login role. Apply it again after each migration. The service must not own the schema.
+1. As the schema owner, run `gc-review-server migrate`, which calls `postgres.Migrate` and `postgres.GrantRoles`. Applied migrations are recorded with SHA-256 checksums. A changed, missing or newer migration is refused. Never edit a released migration; add the next number.
+2. Grant `goreecloud_review_service` to the service's own login role. The service must not own the schema.
 3. In the service, call `postgres.New`. It fails unless the schema matches the build exactly.
 
 ## Back up and restore

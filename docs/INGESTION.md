@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T13:06:37Z |
+| Last edited | 2026-12-22T18:07:15Z |
 | Status | Development candidate; no deployed service or real issuer |
 
 Package `server/ingest` is the only intended way to add events for someone else. The author, reviewer or check producer is always the verified caller. A request can say what was decided, never who decided it.
@@ -34,7 +34,7 @@ Each request carries a random UUID. Sending the same request again returns the o
 
 ## Logins
 
-`integrations/goreecloud/identity` connects this to GoreeCloud Identity. It is a separate module and adds no token rules: Identity owns the [access-token profile](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md), and the verifier comes from GoreeCloud Mesh, pinned to an exact commit. Review's audience is `review-api`. Every login is checked live, so signing out or disabling an account stops new requests at once. If Identity cannot be reached, requests are refused.
+`integrations/goreecloud/identity` connects this to GoreeCloud Identity. It is a separate module and adds no token rules. A service that forwards calls for others is never accepted as a caller. Identity owns the [access-token profile](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md), and the shared Go verifier, pinned to an exact commit. Review's audience is `review-api`. Every login is checked live, so signing out or disabling an account stops new requests at once. If Identity cannot be reached, requests are refused.
 
 ## Limits
 
@@ -44,4 +44,4 @@ Each request carries a random UUID. Sending the same request again returns the o
 - Reported commits and candidates are not compared with the repository here. Whatever performs a merge must do that.
 - Rules are stored with every version. There is no editor yet; see the [service API](API.md).
 - The scopes are proposed. The founder approves them when `review-api` is registered with Identity.
-- Tests use a stand-in for Identity that signs real tokens. Mesh's verifier was tested against the real engine in GoreeCloud/identity.
+- Some tests use a stand-in for Identity that signs real tokens. The [server program's](SERVER.md) tests use a real engine.

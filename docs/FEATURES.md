@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.8 |
+| Internal document revision | rev.9 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T13:06:37Z |
+| Last edited | 2026-12-22T18:07:15Z |
 | Status | Development candidate |
 
 ## Implemented
@@ -21,8 +21,10 @@ Durable storage candidate: append-only, hash-linked PostgreSQL histories with ex
 
 Authenticated ingestion candidate: authors, reviewers and check producers come only from verified GoreeCloud Identity logins; server-owned rules decide what each may do; human and agent decisions stay separate; stale or repeated requests change nothing. No real issuer yet. See [ingestion](INGESTION.md).
 
-Service API candidate: every operation over HTTP with an OpenAPI contract, versioned rules that only administrators change, per-caller limits and readiness. No server program, deployment or list of changes yet. See [service API](API.md).
+Service API candidate: every operation over HTTP with an OpenAPI contract, versioned rules that only administrators change, per-caller limits and readiness. No list of changes yet. See [service API](API.md).
 
 Personal data candidate: history accepts only registered random actor IDs; names and accounts live in a separate erasable table with its own database role, plus export of one person's events. Retention periods are approved, not enforced. See [personal data](PRIVACY.md).
+
+Server program candidate: checked configuration, refusal of unsafe states, clean shutdown, a minimal container and operator commands to migrate, enroll, export and erase. Tested with a real identity engine; not deployed. See [server](SERVER.md).
 
 History witness candidate: a command for another machine that records verified checkpoints with read-only access, and reports rewritten, shortened, missing or stale-restored history. Not deployed. See [witness](WITNESS.md).
