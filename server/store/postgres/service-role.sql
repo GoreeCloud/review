@@ -21,3 +21,7 @@ GRANT INSERT (repository, change, sequence, event_id, payload, previous_digest, 
 GRANT SELECT ON goreecloud_review.actors TO goreecloud_review_service;
 GRANT INSERT (actor_id, issuer, subject, display_name) ON goreecloud_review.actors TO goreecloud_review_service;
 GRANT UPDATE (display_name) ON goreecloud_review.actors TO goreecloud_review_service;
+-- Rules are added, never changed. The service itself verifies that the person
+-- adding one is an administrator.
+GRANT SELECT ON goreecloud_review.rules TO goreecloud_review_service;
+GRANT INSERT (repository, target, version, document, changed_by) ON goreecloud_review.rules TO goreecloud_review_service;

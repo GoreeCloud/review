@@ -45,7 +45,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, token, scope string) (
 			case mesh.InvalidToken:
 				return ingest.Caller{}, ingest.ErrUnauthenticated
 			case mesh.InsufficientScope:
-				return ingest.Caller{}, ingest.ErrForbidden
+				return ingest.Caller{}, ingest.ErrInsufficientScope
 			}
 		}
 		return ingest.Caller{}, ingest.ErrUnavailable

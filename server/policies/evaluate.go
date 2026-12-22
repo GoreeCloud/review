@@ -241,3 +241,7 @@ func ValidObjectID(s string) bool { return validObject(s) }
 
 // ValidRevision checks structural validity, not authenticity or freshness.
 func ValidRevision(r Revision) bool { return validRevision(r) }
+
+// ValidPolicy checks that a policy is complete, bounded and satisfiable, not
+// that its author was allowed to write it.
+func ValidPolicy(p Policy) bool { return validPolicy(p) }

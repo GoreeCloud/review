@@ -1,0 +1,2098 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GoreeCloud Review",
+    "version": "1.0.0-draft",
+    "summary": "Record and read code review decisions.",
+    "description": "Development candidate; no deployed server. Every caller signs in with GoreeCloud Identity for the audience review-api. Who may do what is decided by the server's own rules.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://review.example",
+      "description": "Replace with your own server."
+    }
+  ],
+  "paths": {
+    "/v1/changes": {
+      "post": {
+        "operationId": "openChange",
+        "summary": "Open a change; the caller becomes its author",
+        "description": "Sending the same request again is safe.",
+        "security": [
+          {
+            "identity": [
+              "review.change.open"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already recorded by an earlier identical request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the caller has no part in it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The change moved on, or the event ID was used for something else.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not valid for the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/change": {
+      "get": {
+        "operationId": "viewChange",
+        "summary": "Read a change and what still blocks it",
+        "security": [
+          {
+            "identity": [
+              "review.change.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Repository ID. Use an opaque ID, not a person's name.",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+            }
+          },
+          {
+            "name": "change",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Change ID within the repository.",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the caller has no part in it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/decisions": {
+      "post": {
+        "operationId": "decide",
+        "summary": "Approve, request changes or withdraw a decision",
+        "description": "A human decision needs a person's login from a client that only people operate. Sending the same request again is safe.",
+        "security": [
+          {
+            "identity": [
+              "review.decision.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already recorded by an earlier identical request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the caller has no part in it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The change moved on, or the event ID was used for something else.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not valid for the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/checks": {
+      "post": {
+        "operationId": "recordCheck",
+        "summary": "Report a check result",
+        "description": "Sending the same request again is safe.",
+        "security": [
+          {
+            "identity": [
+              "review.check.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Check"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already recorded by an earlier identical request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the caller has no part in it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The change moved on, or the event ID was used for something else.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not valid for the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/observations/revision": {
+      "post": {
+        "operationId": "observeRevision",
+        "summary": "Report new commits, or adopt a new rule version",
+        "description": "Sending the same request again is safe.",
+        "security": [
+          {
+            "identity": [
+              "review.change.observe"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Revision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already recorded by an earlier identical request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the caller has no part in it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The change moved on, or the event ID was used for something else.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not valid for the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/observations/status": {
+      "post": {
+        "operationId": "observeStatus",
+        "summary": "Report open, draft or conflicted status",
+        "description": "Sending the same request again is safe.",
+        "security": [
+          {
+            "identity": [
+              "review.change.observe"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Status"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already recorded by an earlier identical request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the caller has no part in it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The change moved on, or the event ID was used for something else.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not valid for the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/observations/candidate": {
+      "post": {
+        "operationId": "observeCandidate",
+        "summary": "Report the merge candidate that checks must test",
+        "description": "Sending the same request again is safe.",
+        "security": [
+          {
+            "identity": [
+              "review.change.observe"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Candidate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already recorded by an earlier identical request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the caller has no part in it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The change moved on, or the event ID was used for something else.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not valid for the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/rule": {
+      "get": {
+        "operationId": "getRule",
+        "summary": "Read the current rule; administrators only",
+        "security": [
+          {
+            "identity": [
+              "review.rule.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Repository ID. Use an opaque ID, not a person's name.",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Full name of the target branch, such as refs/heads/main.",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the caller has no part in it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setRule",
+        "summary": "Store a new version of a rule; administrators only",
+        "description": "Every version is kept. Open changes must be observed again before new evidence counts. Sending the same request again is safe.",
+        "security": [
+          {
+            "identity": [
+              "review.rule.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The change moved on, or the event ID was used for something else.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not valid for the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "identity": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "at+jwt",
+        "description": "A GoreeCloud Identity access token for review-api with the exact scope listed."
+      }
+    },
+    "schemas": {
+      "OpenChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "repository",
+          "change",
+          "target",
+          "head",
+          "base",
+          "draft"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "A random UUID chosen by the client. Reuse it only to send the same request again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "change": {
+            "type": "string",
+            "description": "Change ID within the repository.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "target": {
+            "type": "string",
+            "description": "Full name of the target branch, such as refs/heads/main.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "head": {
+            "type": "string",
+            "description": "Latest commit of the change.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "base": {
+            "type": "string",
+            "description": "Commit of the target branch it was compared with.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Whether the change is a draft."
+          }
+        }
+      },
+      "Decision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "repository",
+          "change",
+          "review_epoch",
+          "head",
+          "state"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "A random UUID chosen by the client. Reuse it only to send the same request again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "change": {
+            "type": "string",
+            "description": "Change ID within the repository.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "review_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The review_epoch last read. Evidence for an older one is refused."
+          },
+          "head": {
+            "type": "string",
+            "description": "The commit that was reviewed.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "state": {
+            "type": "string",
+            "description": "The decision.",
+            "enum": [
+              "approved",
+              "changes_requested",
+              "revoked"
+            ]
+          }
+        }
+      },
+      "Check": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "repository",
+          "change",
+          "check_epoch",
+          "head",
+          "candidate",
+          "name",
+          "passed"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "A random UUID chosen by the client. Reuse it only to send the same request again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "change": {
+            "type": "string",
+            "description": "Change ID within the repository.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "check_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The check_epoch last read. Evidence for an older one is refused."
+          },
+          "head": {
+            "type": "string",
+            "description": "Latest commit of the change.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "candidate": {
+            "type": "string",
+            "description": "The merge candidate that was tested.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "name": {
+            "type": "string",
+            "description": "The check, as named in the rule.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether it passed."
+          }
+        }
+      },
+      "Revision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "repository",
+          "change",
+          "review_epoch",
+          "head",
+          "base"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "A random UUID chosen by the client. Reuse it only to send the same request again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "change": {
+            "type": "string",
+            "description": "Change ID within the repository.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "review_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The review_epoch last read. Evidence for an older one is refused."
+          },
+          "head": {
+            "type": "string",
+            "description": "Latest commit of the change.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "base": {
+            "type": "string",
+            "description": "Current commit of the target branch.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "repository",
+          "change",
+          "review_epoch",
+          "open",
+          "draft",
+          "conflicted"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "A random UUID chosen by the client. Reuse it only to send the same request again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "change": {
+            "type": "string",
+            "description": "Change ID within the repository.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "review_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The review_epoch last read. Evidence for an older one is refused."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether the change is open."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Whether it is a draft."
+          },
+          "conflicted": {
+            "type": "boolean",
+            "description": "Whether it conflicts with the target."
+          }
+        }
+      },
+      "Candidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "repository",
+          "change",
+          "check_epoch",
+          "head",
+          "candidate"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "A random UUID chosen by the client. Reuse it only to send the same request again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "change": {
+            "type": "string",
+            "description": "Change ID within the repository.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "check_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The check_epoch last read. Evidence for an older one is refused."
+          },
+          "head": {
+            "type": "string",
+            "description": "The commit the candidate was built from.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "candidate": {
+            "type": "string",
+            "description": "The merge result that checks must test.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          }
+        }
+      },
+      "NewRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "target",
+          "expected_version",
+          "minimum_humans",
+          "max_evidence_age_seconds",
+          "reviewers",
+          "required_checks",
+          "authors",
+          "observers",
+          "readers"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "target": {
+            "type": "string",
+            "description": "Full name of the target branch, such as refs/heads/main.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The version last read, or 0 to start governing this branch."
+          },
+          "minimum_humans": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many people other than the author must approve."
+          },
+          "max_evidence_age_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2592000,
+            "description": "How long an approval or check counts."
+          },
+          "reviewers": {
+            "type": "object",
+            "description": "Actor IDs and whether each is a human or an agent. Agents never satisfy the human requirement.",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "human",
+                "agent"
+              ]
+            }
+          },
+          "required_checks": {
+            "type": "object",
+            "description": "Each required check and the one actor whose results count.",
+            "additionalProperties": {
+              "type": "string",
+              "description": "The trusted producer.",
+              "pattern": "^actor-[a-z2-7]{26}$"
+            }
+          },
+          "authors": {
+            "type": "array",
+            "description": "Who may open changes.",
+            "items": {
+              "type": "string",
+              "description": "An actor ID.",
+              "pattern": "^actor-[a-z2-7]{26}$"
+            }
+          },
+          "observers": {
+            "type": "array",
+            "description": "Services that report repository state.",
+            "items": {
+              "type": "string",
+              "description": "An actor ID.",
+              "pattern": "^actor-[a-z2-7]{26}$"
+            }
+          },
+          "readers": {
+            "type": "array",
+            "description": "Who may read without another part.",
+            "items": {
+              "type": "string",
+              "description": "An actor ID.",
+              "pattern": "^actor-[a-z2-7]{26}$"
+            }
+          }
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "version",
+          "already_recorded"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "A random UUID chosen by the client. Reuse it only to send the same request again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Position of the event in the history."
+          },
+          "already_recorded": {
+            "type": "boolean",
+            "description": "True if an earlier identical request stored it."
+          }
+        }
+      },
+      "RuleVersion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "already_recorded"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The stored version."
+          },
+          "already_recorded": {
+            "type": "boolean",
+            "description": "True if an earlier identical request stored it."
+          }
+        }
+      },
+      "Rule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "target",
+          "version",
+          "minimum_humans",
+          "max_evidence_age_seconds",
+          "reviewers",
+          "required_checks",
+          "authors",
+          "observers",
+          "readers"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "target": {
+            "type": "string",
+            "description": "Full name of the target branch, such as refs/heads/main.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current version."
+          },
+          "minimum_humans": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many people other than the author must approve."
+          },
+          "max_evidence_age_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2592000,
+            "description": "How long an approval or check counts."
+          },
+          "reviewers": {
+            "type": "object",
+            "description": "Actor IDs and whether each is a human or an agent. Agents never satisfy the human requirement.",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "human",
+                "agent"
+              ]
+            }
+          },
+          "required_checks": {
+            "type": "object",
+            "description": "Each required check and the one actor whose results count.",
+            "additionalProperties": {
+              "type": "string",
+              "description": "The trusted producer.",
+              "pattern": "^actor-[a-z2-7]{26}$"
+            }
+          },
+          "authors": {
+            "type": "array",
+            "description": "Who may open changes.",
+            "items": {
+              "type": "string",
+              "description": "An actor ID.",
+              "pattern": "^actor-[a-z2-7]{26}$"
+            }
+          },
+          "observers": {
+            "type": "array",
+            "description": "Services that report repository state.",
+            "items": {
+              "type": "string",
+              "description": "An actor ID.",
+              "pattern": "^actor-[a-z2-7]{26}$"
+            }
+          },
+          "readers": {
+            "type": "array",
+            "description": "Who may read without another part.",
+            "items": {
+              "type": "string",
+              "description": "An actor ID.",
+              "pattern": "^actor-[a-z2-7]{26}$"
+            }
+          }
+        }
+      },
+      "Review": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actor",
+          "name",
+          "state",
+          "head",
+          "current",
+          "observed_at"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string",
+            "description": "Who decided.",
+            "pattern": "^actor-[a-z2-7]{26}$"
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name, empty if erased."
+          },
+          "state": {
+            "type": "string",
+            "description": "The latest decision.",
+            "enum": [
+              "approved",
+              "changes_requested",
+              "revoked"
+            ]
+          },
+          "head": {
+            "type": "string",
+            "description": "The commit it was about.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "False if it was about an older state. An older request for changes still blocks."
+          },
+          "observed_at": {
+            "type": "string",
+            "description": "When it was recorded.",
+            "format": "date-time"
+          }
+        }
+      },
+      "CheckResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "producer",
+          "passed",
+          "observed_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The check.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "producer": {
+            "type": "string",
+            "description": "Who reported it.",
+            "pattern": "^actor-[a-z2-7]{26}$"
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether it passed."
+          },
+          "observed_at": {
+            "type": "string",
+            "description": "When it was recorded.",
+            "format": "date-time"
+          }
+        }
+      },
+      "Change": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "change",
+          "target",
+          "head",
+          "base",
+          "candidate",
+          "policy_version",
+          "author",
+          "author_name",
+          "open",
+          "draft",
+          "conflicted",
+          "version",
+          "review_epoch",
+          "check_epoch",
+          "reviews",
+          "checks",
+          "ready",
+          "blockers",
+          "human_approvals"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "change": {
+            "type": "string",
+            "description": "Change ID within the repository.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "target": {
+            "type": "string",
+            "description": "Full name of the target branch, such as refs/heads/main.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "head": {
+            "type": "string",
+            "description": "Latest commit.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "base": {
+            "type": "string",
+            "description": "Compared target commit.",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "candidate": {
+            "type": "string",
+            "description": "Current merge candidate, or empty."
+          },
+          "policy_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Rule version this state follows."
+          },
+          "author": {
+            "type": "string",
+            "description": "Who opened it.",
+            "pattern": "^actor-[a-z2-7]{26}$"
+          },
+          "author_name": {
+            "type": "string",
+            "description": "Display name, empty if erased."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether it is open."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Whether it is a draft."
+          },
+          "conflicted": {
+            "type": "boolean",
+            "description": "Whether it conflicts."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of events."
+          },
+          "review_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Send with new decisions."
+          },
+          "check_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Send with new checks."
+          },
+          "reviews": {
+            "type": "array",
+            "description": "Latest decision of each reviewer.",
+            "items": {
+              "$ref": "#/components/schemas/Review"
+            }
+          },
+          "checks": {
+            "type": "array",
+            "description": "Latest result of each check.",
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            }
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "Whether every requirement is met. This is advice, not permission to merge."
+          },
+          "blockers": {
+            "type": "array",
+            "description": "Stable codes for what is missing.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "human_approvals": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current approvals by people other than the author."
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "code",
+          "title"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "description": "The HTTP status."
+          },
+          "code": {
+            "type": "string",
+            "description": "A stable code.",
+            "enum": [
+              "busy",
+              "event_id_used",
+              "forbidden",
+              "history_full",
+              "insufficient_scope",
+              "internal",
+              "invalid",
+              "json_required",
+              "login_refused",
+              "login_unavailable",
+              "malformed",
+              "no_such_operation",
+              "not_found",
+              "outcome_unknown",
+              "rate_limited",
+              "stale",
+              "too_large"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "An explanation for people."
+          }
+        }
+      }
+    }
+  }
+}
