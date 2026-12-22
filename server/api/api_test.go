@@ -277,7 +277,8 @@ func TestRules(t *testing.T) {
 	}
 	want(t, w.do("PUT", "/v1/rule", admin, newRule()), 409, "stale")
 	for name, change := range map[string]m{"no humans": {"minimum_humans": 0}, "impossible": {"minimum_humans": 2}, "no checks": {"required_checks": m{}},
-		"overflowing age": {"max_evidence_age_seconds": 9223372037}, "negative age": {"max_evidence_age_seconds": -1}} {
+		// 2^55 more seconds than an hour wraps around to exactly one hour.
+		"overflowing age": {"max_evidence_age_seconds": 3600 + 1<<55}, "negative age": {"max_evidence_age_seconds": -1}} {
 		if r := w.do("PUT", "/v1/rule", admin, with(newRule(), with(change, m{"expected_version": 1}))); r.Code != 422 {
 			t.Errorf("%s: %d %s", name, r.Code, r.Body)
 		}
@@ -406,6 +407,13 @@ func TestCallersAreLimitedSeparately(t *testing.T) {
 	want(t, w.do("GET", viewPath, author, nil), 429, "rate_limited")
 }
 
+func TestMissingLoginIsRefusedWithoutAskingTheIssuer(t *testing.T) {
+	f := &scopeProbe{}
+	if _, err := NewLimiter(f).Authenticate(t.Context(), "", "scope"); !errors.Is(err, ingest.ErrUnauthenticated) || f.scope != "" {
+		t.Fatalf("%v %q", err, f.scope)
+	}
+}
+
 func TestLimiterMemoryIsBounded(t *testing.T) {
 	f := &fake{}
 	l := NewLimiter(f)
@@ -433,8 +441,10 @@ func TestBusyServerRefusesInsteadOfQueueing(t *testing.T) {
 	for range maxInFlight {
 		wg.Go(func() { w.do("GET", viewPath, author, nil) })
 	}
-	for w.waiting.Load() < maxInFlight {
-		time.Sleep(time.Millisecond)
+	for limit := time.Now().Add(5 * time.Second); w.waiting.Load() < maxInFlight; time.Sleep(time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatalf("only %d of %d requests were admitted", w.waiting.Load(), maxInFlight)
+		}
 	}
 	want(t, w.do("GET", viewPath, author, nil), 503, "busy")
 	want(t, w.do("GET", "/livez", "", nil), 200, "")

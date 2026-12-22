@@ -105,6 +105,44 @@ func TestOneRuleChangeWinsEachVersion(t *testing.T) {
 	}
 }
 
+// The loser of a race that both sides entered with the same version gets a
+// conflict it can act on, not a database error.
+func TestLateRuleChangeIsAConflict(t *testing.T) {
+	name, owner, s := setup(t)
+	document, err := rules.Encode(rule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := owner.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Rollback()
+	if _, err := first.ExecContext(t.Context(), `INSERT INTO goreecloud_review.rules (repository, target, version, document, changed_by)
+		VALUES ($1, $2, 1, $3, $4)`, repo, target, document, authorID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- second(s.PutRule(t.Context(), rule(), 0, humanID)) }()
+	for waiting := 0; waiting == 0; time.Sleep(10 * time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("did not wait for the first change: %v", err)
+		default:
+		}
+		if err := owner.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'`, name).
+			Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := first.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, reviews.ErrConflict) {
+		t.Fatal(err)
+	}
+}
+
 func TestStoredRulesAreProtected(t *testing.T) {
 	name, owner, s := setup(t)
 	if err := second(s.PutRule(t.Context(), rule(), 0, humanID)); err != nil {
