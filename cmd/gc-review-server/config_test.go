@@ -101,9 +101,10 @@ func TestUsage(t *testing.T) {
 	if code, out := call(t, "erase", "-database-url-file", "/nonexistent", "-actor", someActor, "-confirm", "actor-other"); code != 2 || !strings.Contains(out, "Nothing was erased") {
 		t.Errorf("mismatched confirmation: %d %s", code, out)
 	}
-	for _, list := range []string{"", someActor + "\nJordan\n"} {
-		if code, _ := call(t, "erase", "-database-url-file", "/nonexistent", "-again", write(t, list, 0o600)); code != 1 {
-			t.Errorf("list %q: %d", list, code)
+	// A bad list is refused as a whole, before anything is opened or erased.
+	for list, want := range map[string]string{"": "the list is empty", someActor + "\nJordan\n": "nothing was erased: line 2 is not an actor ID"} {
+		if code, out := call(t, "erase", "-database-url-file", "/nonexistent", "-again", write(t, list, 0o600)); code != 1 || !strings.Contains(out, want) {
+			t.Errorf("list %q: %d %s", list, code, out)
 		}
 	}
 	if code, out := call(t, "serve", "-config", file(t, func() m { c := good(); c["administrators"] = []string{}; return c }())); code != 1 || !strings.Contains(out, "enroll command") {
