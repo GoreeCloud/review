@@ -25,7 +25,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 
 // Applied migrations are immutable: databases record these checksums.
 func TestAppliedMigrationsNeverChange(t *testing.T) {
-	want := []string{firstMigrationChecksum}
+	want := []string{firstMigrationChecksum, secondMigrationChecksum}
 	list, err := loadMigrations(migrationFiles)
 	if err != nil {
 		t.Fatal(err)
@@ -71,3 +71,6 @@ func TestInvalidInputNeverReachesTheDatabase(t *testing.T) {
 
 // firstMigrationChecksum is the SHA-256 of 0001_review_history.sql.
 const firstMigrationChecksum = "52078c99b849a4cbbc75053d5c02eda5a91f641212cc07fcc17cd62a0fdce7fa"
+
+// secondMigrationChecksum is the SHA-256 of 0002_actors.sql.
+const secondMigrationChecksum = "b0b1e10c76714b4b3f05078b07ab4eddd951d6716c08b25804f472ea899e2e98"

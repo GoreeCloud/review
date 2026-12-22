@@ -60,7 +60,7 @@ func New(ctx context.Context, db *sql.DB) (*Store, error) {
 //
 // Retrying an identical event is safe and reports AlreadyRecorded. Errors:
 // reviews.ErrConflict (reload and decide again), reviews.ErrInvalid,
-// ErrDuplicate or ErrLimit (do not retry), reviews.ErrIntegrity (stop and
+// ErrDuplicate, ErrLimit or ErrUnknownActor (do not retry), reviews.ErrIntegrity (stop and
 // investigate), ErrNotFound, and ErrOutcomeUnknown (retry the same event).
 func (s *Store) Append(ctx context.Context, e reviews.Event) (Result, error) {
 	repository, change := e.Revision.Repository, e.Revision.Change
@@ -116,6 +116,16 @@ func (s *Store) Append(ctx context.Context, e reviews.Event) (Result, error) {
 			return Result{}, err
 		}
 		if record, err = reviews.Seal(head.Digest, e); err != nil {
+			return Result{}, err
+		}
+	}
+	// Creation names an author and a review names an actor; other events name
+	// nobody. Histories are permanent, so only registered random IDs may enter.
+	for _, id := range []string{e.Author, e.Actor} {
+		if id == "" {
+			continue
+		}
+		if err := requireActor(ctx, tx, id); err != nil {
 			return Result{}, err
 		}
 	}
