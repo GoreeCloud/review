@@ -1,0 +1,6 @@
+*
+!go.mod
+!server
+!integrations
+!cmd
+**/*_test.go

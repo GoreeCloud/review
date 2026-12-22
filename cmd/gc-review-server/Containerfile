@@ -1,0 +1,16 @@
+# Build from the repository root:
+#   docker build -f cmd/gc-review-server/Containerfile -t gc-review-server .
+FROM docker.io/library/golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
+WORKDIR /src
+COPY . .
+RUN cd cmd/gc-review-server && go mod verify && go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /gc-review-server .
+
+# No shell, package manager or other program: only the server and the public
+# certificate authorities.
+FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /gc-review-server /gc-review-server
+USER 65532:65532
+ENTRYPOINT ["/gc-review-server"]
+CMD ["help"]

@@ -1,0 +1,71 @@
+name: Review server
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  review-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+    services:
+      postgres:
+        image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+        env:
+          # Disposable server on an ephemeral runner; no credential exists.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GoreeCloud/identity
+          ref: dbe74f7568bc4f5be80d89982e9c61f36d6640b4
+          path: .identity
+          sparse-checkout: integrations/oidc
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Verify dependencies
+        run: |
+          for module in server/store/postgres/connect cmd/gc-review-server; do
+            (cd "$module" && go mod tidy -diff && go mod verify && test -z "$(gofmt -l .)")
+          done
+          (cd server/store/postgres/connect && go vet ./... && go test -count=1 -race ./...)
+      - name: Test with a real identity engine
+        env:
+          REVIEW_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+          REVIEW_TEST_IDENTITY_SOURCE: ${{ github.workspace }}/.identity
+        run: tools/test-server.sh -race
+      - name: Build and inspect the container
+        run: |
+          docker build -q -f cmd/gc-review-server/Containerfile -t gc-review-server .
+          test "$(docker image inspect -f '{{.Config.User}}' gc-review-server)" = 65532:65532
+          run() { docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --network none "$@"; }
+          run gc-review-server help | grep -q '^Usage:'
+          # It must refuse to start without a configuration, and hold nothing else.
+          if run gc-review-server serve -config /missing.json; then exit 1; fi
+          docker create --name inspect gc-review-server > /dev/null
+          docker export inspect | tar -t | grep -vE '/$|^(dev|etc|proc|sys)/|^\.dockerenv$' | tee contents.txt
+          test "$(cat contents.txt)" = gc-review-server
+          docker cp inspect:/gc-review-server ./gc-review-server.bin
+      - name: Check known vulnerabilities
+        run: |
+          for module in server/store/postgres/connect cmd/gc-review-server; do
+            go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -C "$module" -test ./...
+          done
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode binary ./gc-review-server.bin
