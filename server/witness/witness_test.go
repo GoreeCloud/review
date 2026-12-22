@@ -167,6 +167,31 @@ func TestInterruptedWriteIsRecovered(t *testing.T) {
 	}
 }
 
+// The next record can be shorter than the interrupted one, so overwriting it is
+// not enough: the rest must be cut off.
+func TestLongInterruptedWriteLeavesNothingBehind(t *testing.T) {
+	path, l := newLog(t)
+	record(t, l, point(strings.Repeat("long", 50), 1, 1))
+	l.Close()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, content[:len(content)-1], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l = reopen(t, path)
+	record(t, l, point("a", 1, 2))
+	l.Close()
+	got, err := ReadLog(path)
+	if err != nil || got.Len() != 1 {
+		t.Fatalf("%v", err)
+	}
+	if after, _ := os.ReadFile(path); !strings.HasSuffix(string(after), "\n") || strings.Contains(string(after), "long") {
+		t.Fatal("part of the interrupted write remains")
+	}
+}
+
 func TestFailedWriteStopsRecording(t *testing.T) {
 	_, l := newLog(t)
 	l.file.Close()
