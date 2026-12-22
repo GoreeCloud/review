@@ -2,9 +2,11 @@
 -- Migrate, then grant this role only to a login used for privacy requests.
 DO $$
 BEGIN
-    CREATE ROLE goreecloud_review_privacy NOLOGIN;
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'goreecloud_review_privacy') THEN
+        CREATE ROLE goreecloud_review_privacy NOLOGIN;
+    END IF;
 EXCEPTION WHEN duplicate_object OR unique_violation THEN
-    NULL;
+    NULL; -- created by a concurrent run
 END $$;
 
 REVOKE ALL ON SCHEMA goreecloud_review FROM PUBLIC;

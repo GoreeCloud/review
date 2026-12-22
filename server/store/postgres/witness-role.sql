@@ -2,9 +2,11 @@
 -- schema owner after Migrate, then grant this role to the witness's login role.
 DO $$
 BEGIN
-    CREATE ROLE goreecloud_review_witness NOLOGIN;
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'goreecloud_review_witness') THEN
+        CREATE ROLE goreecloud_review_witness NOLOGIN;
+    END IF;
 EXCEPTION WHEN duplicate_object OR unique_violation THEN
-    NULL;
+    NULL; -- created by a concurrent run
 END $$;
 
 REVOKE ALL ON SCHEMA goreecloud_review FROM PUBLIC;
