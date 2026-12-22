@@ -36,6 +36,23 @@ func TestEvaluate(t *testing.T) {
 			s.Reviews[0].State = ChangesRequested
 			s.Reviews[0].ObservedAt = n.Add(-2 * time.Hour)
 		}, "changes_requested"},
+		{"objection survives new head", func(_ *Policy, s *Snapshot, _ time.Time) {
+			s.Reviews[0].State = ChangesRequested
+			s.Reviews[0].Revision.Head = strings.Repeat("d", 40)
+		}, "changes_requested"},
+		{"objection survives policy version", func(p *Policy, s *Snapshot, _ time.Time) {
+			s.Reviews[0].State = ChangesRequested
+			p.Version = 2
+			s.Revision.PolicyVersion = 2
+		}, "changes_requested"},
+		{"unknown reviewer on old head", func(_ *Policy, s *Snapshot, _ time.Time) {
+			s.Reviews[0].Actor = "stranger"
+			s.Reviews[0].Revision.Head = strings.Repeat("d", 40)
+		}, "ambiguous_or_unknown_review"},
+		{"unknown reviewer on newer policy", func(_ *Policy, s *Snapshot, _ time.Time) {
+			s.Reviews[0].Actor = "stranger"
+			s.Reviews[0].Revision.PolicyVersion = 9
+		}, "ambiguous_or_unknown_review"},
 		{"expired approval", func(_ *Policy, s *Snapshot, n time.Time) {
 			s.Reviews[0].ObservedAt = n.Add(-time.Hour - time.Nanosecond)
 		}, "insufficient_independent_humans"},
@@ -130,5 +147,41 @@ func TestSHA256(t *testing.T) {
 	s.Checks[0].Candidate = s.Candidate
 	if !Evaluate(p, s, n).Ready {
 		t.Fatal("valid SHA-256 rejected")
+	}
+}
+
+func TestObjectionAuthority(t *testing.T) {
+	setup := func() (Policy, Snapshot, time.Time) {
+		p, s, n := fixture()
+		p.Version = 2
+		p.Reviewers["other"] = Human
+		s.Revision.PolicyVersion = 2
+		s.Checks[0].Revision = s.Revision
+		old := s.Reviews[0]
+		old.State = ChangesRequested
+		s.Reviews = []Review{{"other", s.Revision, Approved, n}, old}
+		return p, s, n
+	}
+	p, s, n := setup()
+	if d := Evaluate(p, s, n); d.Ready || !reflect.DeepEqual(d.Reasons, []string{"changes_requested"}) {
+		t.Fatalf("another approval cleared an objection: %#v", d)
+	}
+	delete(p.Reviewers, "reviewer")
+	if d := Evaluate(p, s, n); !d.Ready {
+		t.Fatalf("removed reviewer still blocks: %#v", d)
+	}
+	s.Reviews = append(s.Reviews, s.Reviews[1])
+	if Evaluate(p, s, n).Ready {
+		t.Fatal("duplicate removed reviewer accepted")
+	}
+	p, s, n = setup()
+	p.Reviewers["reviewer"] = Agent
+	if d := Evaluate(p, s, n); !d.Ready {
+		t.Fatalf("agent objection blocks: %#v", d)
+	}
+	p, s, n = setup()
+	s.Reviews[1].Revision.Change = "other"
+	if d := Evaluate(p, s, n); !d.Ready {
+		t.Fatalf("objection crossed changes: %#v", d)
 	}
 }

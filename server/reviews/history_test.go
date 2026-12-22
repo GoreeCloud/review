@@ -379,3 +379,44 @@ func TestMissingEvidenceEpoch(t *testing.T) {
 		t.Fatal("missing epoch accepted")
 	}
 }
+
+func TestObjectionSurvivesTransitions(t *testing.T) {
+	transitions := map[string]func(*testing.T, *History){
+		"push": func(t *testing.T, h *History) {
+			e := event(h, "push", RevisionChanged)
+			e.Revision.Head = strings.Repeat("d", 40)
+			appendOK(t, h, e)
+		},
+		"reopen": func(t *testing.T, h *History) {
+			appendOK(t, h, event(h, "close", StatusChanged))
+			e := event(h, "reopen", StatusChanged)
+			e.Open = true
+			appendOK(t, h, e)
+		},
+	}
+	for name, transition := range transitions {
+		t.Run(name, func(t *testing.T) {
+			h := newHistory(t)
+			p := policy()
+			p.Reviewers["objector"] = policies.Human
+			evaluate := func() policies.Decision {
+				_, s := h.Snapshot()
+				return policies.Evaluate(p, s, now)
+			}
+			e := event(h, "object", ReviewRecorded)
+			e.Actor, e.ReviewState = "objector", policies.ChangesRequested
+			appendOK(t, h, e)
+			transition(t, h)
+			ready(t, h)
+			if d := evaluate(); d.Ready || !reflect.DeepEqual(d.Reasons, []string{"changes_requested"}) {
+				t.Fatalf("objection lost: %#v", d)
+			}
+			e = event(h, "answer", ReviewRecorded)
+			e.Actor, e.ReviewState = "objector", policies.Revoked
+			appendOK(t, h, e)
+			if d := evaluate(); !d.Ready {
+				t.Fatalf("withdrawn objection still blocks: %#v", d)
+			}
+		})
+	}
+}
