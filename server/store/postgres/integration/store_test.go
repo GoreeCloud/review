@@ -34,8 +34,10 @@ import (
 )
 
 const (
-	repo   = "repo"
-	change = "change"
+	repo     = "repo"
+	change   = "change"
+	authorID = "actor-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	humanID  = "actor-bbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
 var now = time.Date(2026, 12, 22, 12, 0, 0, 123456789, time.UTC)
@@ -108,6 +110,8 @@ func setup(t *testing.T) (string, *sql.DB, *postgres.Store) {
 		t.Fatal(err)
 	}
 	exe(t, owner, string(grants))
+	exe(t, owner, `INSERT INTO goreecloud_review.actors (actor_id, issuer, subject, display_name) VALUES
+		($1, 'https://issuer.example', 'subject-a', 'Test Author'), ($2, 'https://issuer.example', 'subject-b', 'Test Reviewer')`, authorID, humanID)
 	return name, owner, service(t, name)
 }
 
@@ -121,7 +125,7 @@ func service(t *testing.T, database string) *postgres.Store {
 }
 
 func created() reviews.Event {
-	return reviews.Event{ID: "create", Kind: reviews.Created, At: now, Author: "author", Open: true, Revision: policies.Revision{
+	return reviews.Event{ID: "create", Kind: reviews.Created, At: now, Author: authorID, Open: true, Revision: policies.Revision{
 		Repository: repo, Change: change, Target: "refs/heads/main",
 		Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), PolicyVersion: 1}}
 }
@@ -131,7 +135,7 @@ func next(h *reviews.History, id string, k reviews.Kind) reviews.Event {
 	e := reviews.Event{ID: id, Kind: k, At: now, Revision: s.Revision, ExpectedVersion: v}
 	switch k {
 	case reviews.ReviewRecorded:
-		e.EvidenceEpoch, e.Actor, e.ReviewState = reviewEpoch, "human", policies.Approved
+		e.EvidenceEpoch, e.Actor, e.ReviewState = reviewEpoch, humanID, policies.Approved
 	case reviews.CandidateChanged:
 		e.Candidate = strings.Repeat("c", 40)
 	case reviews.CheckRecorded:
@@ -172,7 +176,7 @@ func fill(t *testing.T, s *postgres.Store) reviews.Checkpoint {
 func isReady(h *reviews.History) bool {
 	_, s := h.Snapshot()
 	return policies.Evaluate(policies.Policy{Repository: repo, Target: "refs/heads/main", Version: 1, MinimumHumans: 1,
-		Reviewers:      map[string]policies.ActorKind{"human": policies.Human},
+		Reviewers:      map[string]policies.ActorKind{humanID: policies.Human},
 		RequiredChecks: map[string]string{"ci": "producer"}, MaxEvidenceAge: time.Hour}, s, now).Ready
 }
 
@@ -228,7 +232,7 @@ func TestIdenticalRetryIsRecordedOnce(t *testing.T) {
 		t.Fatalf("altered retry: %v", err)
 	}
 	otherCreator := created()
-	otherCreator.Author = "someone-else"
+	otherCreator.Author = humanID
 	if _, err := s.Append(t.Context(), otherCreator); !errors.Is(err, reviews.ErrConflict) {
 		t.Fatalf("second creator: %v", err)
 	}
@@ -525,7 +529,7 @@ func tamper(t *testing.T, owner *sql.DB, statements ...string) {
 const redigest = `digest = sha256('goreecloud-review/event/v1'::bytea || '\x00'::bytea || previous_digest || `
 
 func TestAdministratorTamperingIsDetected(t *testing.T) {
-	forge := `convert_to(replace(convert_from(payload, 'UTF8'), '"actor":"human"', '"actor":"forge"'), 'UTF8')`
+	forge := `convert_to(replace(convert_from(payload, 'UTF8'), '"actor":"` + humanID + `"', '"actor":"` + authorID + `"'), 'UTF8')`
 	cases := map[string][]string{
 		"edited approval": {`UPDATE goreecloud_review.events SET payload = ` + forge + `, ` + redigest + forge + `) WHERE sequence = 3`},
 		"renamed event":   {`UPDATE goreecloud_review.events SET event_id = 'other' WHERE sequence = 2`},
@@ -617,21 +621,22 @@ func TestMigrationGuards(t *testing.T) {
 	}
 }
 
+func command(t *testing.T, input []byte, client []string, args ...string) []byte {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), client[0], append(client[1:len(client):len(client)], args...)...)
+	cmd.Stdin = bytes.NewReader(input)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s: %v: %s", args[0], err, stderr.String())
+	}
+	return out
+}
+
 func TestDumpAndRestore(t *testing.T) {
 	client := strings.Fields(env(t, "REVIEW_TEST_PG_CLIENT"))
-	run := func(input []byte, args ...string) []byte {
-		t.Helper()
-		args = append(client[1:len(client):len(client)], args...)
-		cmd := exec.CommandContext(t.Context(), client[0], args...)
-		cmd.Stdin = bytes.NewReader(input)
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("%s: %v: %s", args[len(args)-1], err, stderr.String())
-		}
-		return out
-	}
+	run := func(input []byte, args ...string) []byte { return command(t, input, client, args...) }
 	source, _, s := setup(t)
 	anchor := fill(t, s)
 	want, _ := load(t, s)

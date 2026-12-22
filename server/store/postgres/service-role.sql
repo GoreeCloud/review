@@ -1,6 +1,7 @@
 -- Least privilege for the running service. Apply as the schema owner after
 -- Migrate, then grant this role to the service's own login role. The service
 -- must not own the schema: an owner could disable the append-only triggers.
+-- Apply this file again after every migration; repeating it is safe.
 DO $$
 BEGIN
     CREATE ROLE goreecloud_review_service NOLOGIN;
@@ -16,3 +17,7 @@ GRANT INSERT ON goreecloud_review.changes TO goreecloud_review_service;
 GRANT UPDATE (version, head_digest) ON goreecloud_review.changes TO goreecloud_review_service;
 GRANT INSERT (repository, change, sequence, event_id, payload, previous_digest, digest)
     ON goreecloud_review.events TO goreecloud_review_service;
+-- The service registers and renames actors. It cannot erase or relink them.
+GRANT SELECT ON goreecloud_review.actors TO goreecloud_review_service;
+GRANT INSERT (actor_id, issuer, subject, display_name) ON goreecloud_review.actors TO goreecloud_review_service;
+GRANT UPDATE (display_name) ON goreecloud_review.actors TO goreecloud_review_service;

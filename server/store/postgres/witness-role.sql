@@ -11,3 +11,5 @@ REVOKE ALL ON SCHEMA goreecloud_review FROM PUBLIC;
 GRANT USAGE ON SCHEMA goreecloud_review TO goreecloud_review_witness;
 GRANT SELECT ON goreecloud_review.schema_migrations, goreecloud_review.changes, goreecloud_review.events
     TO goreecloud_review_witness;
+-- Deliberately no access to goreecloud_review.actors: the witness needs only
+-- random actor IDs, so names never leave the database host.

@@ -19,6 +19,11 @@ import (
 	"github.com/GoreeCloud/review/server/witness"
 )
 
+const (
+	authorID = "actor-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	humanID  = "actor-bbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
 var now = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
 func call(t *testing.T, at time.Time, args ...string) (int, string) {
@@ -197,6 +202,10 @@ func migrated(t *testing.T) database {
 	if _, err := d.owner.ExecContext(t.Context(), string(role)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := d.owner.ExecContext(t.Context(), `INSERT INTO goreecloud_review.actors (actor_id, issuer, subject, display_name) VALUES
+		($1, 'https://issuer.example', 'a', 'Author'), ($2, 'https://issuer.example', 'b', 'Reviewer')`, authorID, humanID); err != nil {
+		t.Fatal(err)
+	}
 	if d.store, err = postgres.New(t.Context(), d.owner); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +214,7 @@ func migrated(t *testing.T) database {
 
 func (d database) create(t *testing.T, change string) {
 	t.Helper()
-	if _, err := d.store.Append(t.Context(), reviews.Event{ID: "create", Kind: reviews.Created, At: now, Author: "author", Open: true,
+	if _, err := d.store.Append(t.Context(), reviews.Event{ID: "create", Kind: reviews.Created, At: now, Author: authorID, Open: true,
 		Revision: policies.Revision{Repository: "repo", Change: change, Target: "refs/heads/main",
 			Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), PolicyVersion: 1}}); err != nil {
 		t.Fatal(err)
@@ -220,7 +229,7 @@ func (d database) review(t *testing.T, change, id string) {
 	}
 	version, epoch, _, s := h.Context()
 	if _, err := d.store.Append(t.Context(), reviews.Event{ID: id, Kind: reviews.ReviewRecorded, At: now, ExpectedVersion: version,
-		EvidenceEpoch: epoch, Revision: s.Revision, Actor: "human", ReviewState: policies.Approved}); err != nil {
+		EvidenceEpoch: epoch, Revision: s.Revision, Actor: humanID, ReviewState: policies.Approved}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -361,6 +370,7 @@ func TestWitnessRoleIsReadOnly(t *testing.T) {
 		`DELETE FROM goreecloud_review.events`,
 		`INSERT INTO goreecloud_review.schema_migrations VALUES (2, 'x', 'x')`,
 		`CREATE TABLE goreecloud_review.x ()`,
+		`SELECT display_name FROM goreecloud_review.actors`,
 	} {
 		if _, err := db.ExecContext(t.Context(), q); err == nil || !strings.Contains(err.Error(), "42501") {
 			t.Errorf("%s: %v", q, err)
