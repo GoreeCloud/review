@@ -724,3 +724,39 @@ func TestDatabaseComputesTheSameDigest(t *testing.T) {
 		t.Fatal("digest differs")
 	}
 }
+
+func TestChangesListsEveryHistoryOnce(t *testing.T) {
+	_, _, s := setup(t)
+	want := map[reviews.Key]bool{}
+	// Mixed case and punctuation sort differently under database collations.
+	for _, k := range []reviews.Key{{Repository: "B", Change: "1"}, {Repository: "a", Change: "2"}, {Repository: "a", Change: "10"},
+		{Repository: "a-b", Change: "1"}, {Repository: "a.b", Change: "1"}, {Repository: "ab", Change: "1"}, {Repository: "A", Change: "z"}} {
+		e := created()
+		e.Revision.Repository, e.Revision.Change = k.Repository, k.Change
+		record(t, s, e)
+		want[k] = true
+	}
+	for _, limit := range []int{1, 2, 7, 100} {
+		got := map[reviews.Key]bool{}
+		var after reviews.Key
+		for {
+			page, err := s.Changes(t.Context(), after, limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range page {
+				if got[k] {
+					t.Fatalf("limit %d listed %v twice", limit, k)
+				}
+				got[k] = true
+			}
+			if len(page) < limit {
+				break
+			}
+			after = page[len(page)-1]
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("limit %d: %v", limit, got)
+		}
+	}
+}

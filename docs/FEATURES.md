@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T11:37:26Z |
+| Last edited | 2026-12-22T11:51:12Z |
 | Status | Development candidate |
 
 ## Implemented
@@ -18,3 +18,5 @@ Pull requests and draft changes; unified and side-by-side diff views; inline thr
 Offline review history candidate: append-only in-memory events, validated ordered replay, optimistic version checks, latest review/check projections, defensive copies and invalidation on revision/status/candidate changes. Unanswered requests for changes survive new revisions.
 
 Durable storage candidate: append-only, hash-linked PostgreSQL histories with exact-version writes, safe retries, verified loads, external checkpoint comparison, checksummed migrations and tested dump and restore. Not deployed; no authenticated ingress yet. See [storage](STORAGE.md).
+
+History witness candidate: a command for another machine that records verified checkpoints with read-only access, and reports rewritten, shortened, missing or stale-restored history. Not deployed. See [witness](WITNESS.md).

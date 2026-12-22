@@ -181,3 +181,12 @@ func Open(repository, change string, records []Record) (*History, Checkpoint, er
 	}
 	return h, Checkpoint{Repository: repository, Change: change, Version: uint64(len(records)), Digest: previous}, nil
 }
+
+// Key identifies one change's history.
+type Key struct {
+	Repository string
+	Change     string
+}
+
+// Key returns the history this checkpoint belongs to.
+func (c Checkpoint) Key() Key { return Key{c.Repository, c.Change} }

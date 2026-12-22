@@ -165,6 +165,29 @@ func (s *Store) Load(ctx context.Context, repository, change string, anchors ...
 	return history, head, nil
 }
 
+// Changes lists up to limit stored histories that sort after the given key.
+// Start with the zero Key and continue from the last key returned.
+func (s *Store) Changes(ctx context.Context, after reviews.Key, limit int) ([]reviews.Key, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT repository, change FROM goreecloud_review.changes
+		WHERE (repository, change) > ($1, $2) ORDER BY repository, change LIMIT $3`, after.Repository, after.Change, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list histories: %w", err)
+	}
+	defer rows.Close()
+	var keys []reviews.Key
+	for rows.Next() {
+		var k reviews.Key
+		if err := rows.Scan(&k.Repository, &k.Change); err != nil {
+			return nil, fmt.Errorf("list histories: %w", err)
+		}
+		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list histories: %w", err)
+	}
+	return keys, nil
+}
+
 func read(ctx context.Context, tx *sql.Tx, repository, change string, lock bool) (*reviews.History, []reviews.Record, reviews.Checkpoint, error) {
 	fail := func(err error) (*reviews.History, []reviews.Record, reviews.Checkpoint, error) {
 		return nil, nil, reviews.Checkpoint{}, err

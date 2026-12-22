@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T11:37:26Z |
+| Last edited | 2026-12-22T11:51:12Z |
 | Status | Development candidate; not deployed |
 
 `server/store/postgres` keeps each change's review history in PostgreSQL. It uses only Go's `database/sql`; the program that opens the pool chooses and pins the driver. No service, endpoint or deployment uses it yet.
@@ -20,7 +20,7 @@
 ## Limits
 
 - The store does not authenticate actors or evidence. Callers must do that first.
-- Inside the database, an administrator can disable triggers and rewrite a complete, valid-looking history or cut its newest events. Keep `Result.Head` checkpoints somewhere the database administrator cannot change, and pass them to `Load`. No checkpoint export exists yet.
+- Inside the database, an administrator can disable triggers and rewrite a complete, valid-looking history or cut its newest events. The [witness](WITNESS.md) keeps checkpoints on another machine to reveal this; without it running, such a rewrite goes unnoticed.
 - An append rereads the full history, up to 10,000 events. One append at 9,999 events took about 0.3 seconds on a development server; this is one measurement, not a benchmark.
 - Event payloads contain reviewer identifiers and are permanent. Erasure and retention are not designed yet; do not store personal data in identifiers.
 
@@ -32,7 +32,7 @@
 
 ## Back up and restore
 
-`pg_dump` and `psql` restore the schema, history and protections; roles are cluster-wide, so create `goreecloud_review_service` before restoring to a new server. After any restore, load each change with its latest external checkpoint. A backup older than the checkpoint is refused.
+`pg_dump` and `psql` restore the schema, history and protections; roles are cluster-wide, so create `goreecloud_review_service` before restoring to a new server. After any restore, run the witness's `verify` command before using the database. It refuses a backup older than the last checkpoint.
 
 ## Record format 1
 
@@ -40,4 +40,4 @@ The payload is one JSON object with fixed field order, UTC timestamps and no opt
 
 ## Tests
 
-Integration tests need a disposable PostgreSQL server and fail, rather than skip, without one. They create and drop databases, so never point them at real data. They are a separate Go module so the driver (`github.com/jackc/pgx/v5`, MIT) stays out of the product's dependencies. `.github/workflows/storage.yml` shows the exact setup.
+Integration tests need a disposable PostgreSQL server and fail, rather than skip, without one. They create and drop databases, so never point them at real data. They and the witness command are separate Go modules so the driver (`github.com/jackc/pgx/v5`, MIT) stays out of the product's dependencies. `.github/workflows/storage.yml` shows the exact setup.
