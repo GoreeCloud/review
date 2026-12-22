@@ -56,6 +56,23 @@ func (s *Store) RegisterActor(ctx context.Context, issuer, subject, displayName 
 	return id, nil
 }
 
+// FindActor returns the actor ID of a registered identity, or ErrUnknownActor.
+// Unlike RegisterActor it stores nothing about an identity it does not know.
+func (s *Store) FindActor(ctx context.Context, issuer, subject string) (string, error) {
+	if !validDetail(issuer, 500) || !validDetail(subject, 500) {
+		return "", ErrUnknownActor
+	}
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT actor_id FROM goreecloud_review.actors WHERE issuer = $1 AND subject = $2`, issuer, subject).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrUnknownActor
+	}
+	if err != nil {
+		return "", fmt.Errorf("find actor: %w", err)
+	}
+	return id, nil
+}
+
 // Actor returns the details behind an actor ID, for display or export.
 func (s *Store) Actor(ctx context.Context, id string) (Actor, error) {
 	var issuer, subject, name sql.NullString
@@ -114,7 +131,7 @@ func (s *Store) ErasedActors(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-// ActorEvents passes every event that an actor authored or recorded to visit,
+// ActorEvents passes every event that an actor authored, decided or produced to visit,
 // so that a person can receive a copy of their data. It reads and verifies every
 // history, so it is slow by design and meant for rare use.
 func (s *Store) ActorEvents(ctx context.Context, id string, visit func(reviews.Event) error) error {
@@ -131,7 +148,7 @@ func (s *Store) ActorEvents(ctx context.Context, id string, visit func(reviews.E
 				return err
 			}
 			for _, e := range h.Events() {
-				if e.Author != id && e.Actor != id {
+				if e.Author != id && e.Actor != id && e.Producer != id {
 					continue
 				}
 				if err := visit(e); err != nil {
