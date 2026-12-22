@@ -83,12 +83,16 @@ func newIssuer(t *testing.T) *issuer {
 
 func (i *issuer) name() string { return i.URL + "/realms/personal" }
 
-func (i *issuer) connect(t *testing.T) *Authenticator {
-	t.Helper()
+func (i *issuer) config() mesh.Config {
 	pool := x509.NewCertPool()
 	pool.AddCert(i.Certificate())
-	a, err := Connect(t.Context(), mesh.Config{Issuer: i.name(), Audience: Audience, Secret: secret, RootCAs: pool,
-		Callers: map[string]mesh.CallerType{"review-app": mesh.Person, "assistant": mesh.Person, "agent": mesh.Service, "ci": mesh.Service, "sync": mesh.Service}})
+	return mesh.Config{Issuer: i.name(), Audience: Audience, Secret: secret, RootCAs: pool,
+		Callers: map[string]mesh.CallerType{"review-app": mesh.Person, "assistant": mesh.Person, "agent": mesh.Service, "ci": mesh.Service, "sync": mesh.Service}}
+}
+
+func (i *issuer) connect(t *testing.T) *Authenticator {
+	t.Helper()
+	a, err := Connect(t.Context(), i.config())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +165,10 @@ func TestAuthenticate(t *testing.T) {
 	if _, err := a.Authenticate(t.Context(), good, ingest.ScopeReview); !errors.Is(err, ingest.ErrUnavailable) {
 		t.Errorf("outage: %v", err)
 	}
-	if _, err := Connect(t.Context(), mesh.Config{Audience: "mesh-api"}); !errors.Is(err, mesh.ErrConfiguration) {
+	// Otherwise complete, so only the audience can be the reason.
+	other := i.config()
+	other.Audience = "mesh-api"
+	if _, err := Connect(t.Context(), other); !errors.Is(err, mesh.ErrConfiguration) {
 		t.Errorf("another audience: %v", err)
 	}
 }

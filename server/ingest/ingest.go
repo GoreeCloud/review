@@ -264,7 +264,7 @@ type CheckRequest struct {
 // that check. The producer is the caller, whatever the request says.
 func (s *Service) RecordCheck(ctx context.Context, token string, q CheckRequest) (Receipt, error) {
 	return s.write(ctx, token, ScopeCheck, q.Ref, q.EventID, func(c *attempt) error {
-		if producer, required := c.rule.Policy.RequiredChecks[q.Name]; c.caller.Person || !required || producer != c.actor {
+		if c.caller.Person || c.rule.Policy.RequiredChecks[q.Name] != c.actor {
 			return ErrForbidden
 		}
 		if err := c.unchanged(q.Epoch, c.checkEpoch, q.Head); err != nil {
