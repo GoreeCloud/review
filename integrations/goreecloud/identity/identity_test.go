@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +26,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/GoreeCloud/review/server/api"
 	"github.com/GoreeCloud/review/server/ingest"
 	"github.com/GoreeCloud/review/server/policies"
 	"github.com/GoreeCloud/review/server/reviews"
@@ -227,20 +230,11 @@ func database(t *testing.T) (owner *sql.DB, service *postgres.Store) {
 	return owner, s
 }
 
-type fixed ingest.Rule
-
-func (f fixed) Rule(_ context.Context, repository, target string) (ingest.Rule, error) {
-	if repository != f.Policy.Repository || target != f.Policy.Target {
-		return ingest.Rule{}, ingest.ErrNotFound
-	}
-	return ingest.Rule(f), nil
-}
-
 func TestSignedLoginToStoredReview(t *testing.T) {
 	i := newIssuer(t)
 	owner, store := database(t)
 	ids := map[string]string{}
-	for _, subject := range []string{"author", "human", "bot", "ci", "sync"} {
+	for _, subject := range []string{"admin", "author", "human", "bot", "ci", "sync"} {
 		id, err := store.RegisterActor(t.Context(), i.name(), subject, "Synthetic "+subject)
 		if err != nil {
 			t.Fatal(err)
@@ -248,11 +242,15 @@ func TestSignedLoginToStoredReview(t *testing.T) {
 		ids[subject] = id
 	}
 	const target = "refs/heads/main"
-	s := &ingest.Service{Logins: i.connect(t), Store: store, HumanClients: map[string]bool{"review-app": true}, Now: time.Now,
-		Rules: fixed{Policy: policies.Policy{Repository: "repo-1", Target: target, Version: 1, MinimumHumans: 1, MaxEvidenceAge: time.Hour,
+	s := &ingest.Service{Logins: i.connect(t), Store: store, Rules: store, HumanClients: map[string]bool{"review-app": true},
+		Administrators: map[string]bool{ids["admin"]: true}, Now: time.Now}
+	if v, _, err := s.SetRule(t.Context(), i.token(t, "admin", "review-app", true, ingest.ScopeWriteRule, nil), ingest.Rule{
+		Policy: policies.Policy{Repository: "repo-1", Target: target, MinimumHumans: 1, MaxEvidenceAge: time.Hour,
 			Reviewers:      map[string]policies.ActorKind{ids["human"]: policies.Human, ids["bot"]: policies.Agent},
 			RequiredChecks: map[string]string{"tests": ids["ci"]}},
-			Authors: map[string]bool{ids["author"]: true}, Observers: map[string]bool{ids["sync"]: true}}}
+		Authors: map[string]bool{ids["author"]: true}, Observers: map[string]bool{ids["sync"]: true}}, 0); err != nil || v != 1 {
+		t.Fatalf("%d %v", v, err)
+	}
 	ref := ingest.Ref{Repository: "repo-1", Change: "change-1"}
 	head, merge := strings.Repeat("a", 40), strings.Repeat("d", 40)
 	n := 0
@@ -329,5 +327,77 @@ func TestSignedLoginToStoredReview(t *testing.T) {
 	i.mu.Unlock()
 	if _, err := approve(last); !errors.Is(err, ingest.ErrUnauthenticated) {
 		t.Fatal(err)
+	}
+}
+
+// A person's signed login reaches PostgreSQL through the real HTTP server.
+func TestSignedLoginOverHTTP(t *testing.T) {
+	i := newIssuer(t)
+	_, store := database(t)
+	ids := map[string]string{}
+	for _, subject := range []string{"admin", "author", "human", "ci"} {
+		id, err := store.RegisterActor(t.Context(), i.name(), subject, "Synthetic "+subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[subject] = id
+	}
+	limiter := api.NewLimiter(i.connect(t))
+	var log bytes.Buffer
+	h, err := api.New(api.Config{Limiter: limiter, Database: store.Ping, Log: slog.New(slog.NewTextHandler(&log, nil)),
+		Service: &ingest.Service{Logins: limiter, Store: store, Rules: store, HumanClients: map[string]bool{"review-app": true},
+			Administrators: map[string]bool{ids["admin"]: true}, Now: time.Now}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(h)
+	defer server.Close()
+	do := func(method, path, token string, body map[string]any, want int) map[string]any {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		q, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.Header.Set("Content-Type", "application/json")
+		q.Header.Set("Authorization", "Bearer "+token)
+		r, err := server.Client().Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		var out map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&out); err != nil || r.StatusCode != want {
+			t.Fatalf("%s %s: %d %v %v", method, path, r.StatusCode, out, err)
+		}
+		return out
+	}
+	person := func(subject, scope string) string { return i.token(t, subject, "review-app", true, scope, nil) }
+	head := strings.Repeat("a", 40)
+	rule := map[string]any{"repository": "repo-1", "target": "refs/heads/main", "expected_version": 0, "minimum_humans": 1, "max_evidence_age_seconds": 3600,
+		"reviewers": map[string]string{ids["human"]: "human"}, "required_checks": map[string]string{"tests": ids["ci"]},
+		"authors": []string{ids["author"]}, "observers": []string{}, "readers": []string{}}
+	do("PUT", "/v1/rule", person("author", ingest.ScopeWriteRule), rule, 403)
+	do("PUT", "/v1/rule", person("admin", ingest.ScopeWriteRule), rule, 200)
+	do("POST", "/v1/changes", person("author", ingest.ScopeAuthor), map[string]any{"event_id": "00000000-0000-4000-8000-000000000001",
+		"repository": "repo-1", "change": "change-1", "target": "refs/heads/main", "head": head, "base": strings.Repeat("b", 40), "draft": false}, 201)
+	do("POST", "/v1/decisions", person("human", ingest.ScopeReview), map[string]any{"event_id": "00000000-0000-4000-8000-000000000002",
+		"repository": "repo-1", "change": "change-1", "review_epoch": 1, "head": head, "state": "changes_requested"}, 201)
+	view := do("GET", "/v1/change?repository=repo-1&change=change-1", person("author", ingest.ScopeRead), nil, 200)
+	if view["ready"] != false || view["reviews"].([]any)[0].(map[string]any)["name"] != "Synthetic human" {
+		t.Fatalf("%v", view)
+	}
+	do("GET", "/v1/change?repository=repo-1&change=change-1", person("author", ingest.ScopeReview), nil, 403)
+	i.mu.Lock()
+	i.down = true
+	i.mu.Unlock()
+	do("GET", "/v1/change?repository=repo-1&change=change-1", person("author", ingest.ScopeRead), nil, 503)
+	if ready := do("GET", "/readyz", "", nil, 503); ready["login"] != "unavailable" || ready["database"] != "ok" {
+		t.Fatalf("%v", ready)
+	}
+	for _, private := range []string{"Synthetic", head, ids["human"], "eyJ"} {
+		if strings.Contains(log.String(), private) {
+			t.Fatalf("log contains %s", private)
+		}
 	}
 }

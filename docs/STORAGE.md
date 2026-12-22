@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T12:30:04Z |
+| Last edited | 2026-12-22T13:06:37Z |
 | Status | Development candidate; not deployed |
 
 `server/store/postgres` keeps each change's review history in PostgreSQL. It uses only Go's `database/sql`; the program that opens the pool chooses and pins the driver. No service, endpoint or deployment uses it yet.
@@ -14,6 +14,7 @@
 - **Exact-version writes.** An event is stored only at its expected version. Writers of one change are serialized by a row lock, across any number of processes. Losers receive `ErrConflict` and must reload and decide again.
 - **Safe retries.** If a commit is not confirmed, `Append` returns `ErrOutcomeUnknown`. Send the identical event again: it is stored once and reported as `AlreadyRecorded`. A changed event is refused.
 - **Verified reads.** Every load and every append checks the whole history: order, digests, canonical encoding, event identifiers, head position and the review rules themselves. Damage returns `ErrIntegrity` and stops further writes to that change. Do not repair it by deleting records.
+- **Versioned rules.** Every version of a rule is kept with who made it. A damaged rule stops its target; nothing falls back to a default.
 - **Append-only.** Triggers refuse updates, deletes and truncation. Constraints recompute each digest and require each event to name the one stored before it.
 - **Durable acknowledgement.** Each append sets `synchronous_commit` on, whatever the server default.
 

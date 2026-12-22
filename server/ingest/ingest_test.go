@@ -12,6 +12,7 @@ import (
 
 	"github.com/GoreeCloud/review/server/policies"
 	"github.com/GoreeCloud/review/server/reviews"
+	"github.com/GoreeCloud/review/server/rules"
 	"github.com/GoreeCloud/review/server/store/postgres"
 )
 
@@ -47,6 +48,10 @@ func (m *memory) FindActor(_ context.Context, issuer, subject string) (string, e
 		return id, nil
 	}
 	return "", postgres.ErrUnknownActor
+}
+
+func (m *memory) Actor(_ context.Context, id string) (postgres.Actor, error) {
+	return postgres.Actor{ID: id, DisplayName: "Name " + id}, nil
 }
 
 func (m *memory) Load(_ context.Context, repository, change string, _ ...reviews.Checkpoint) (*reviews.History, reviews.Checkpoint, error) {
@@ -108,13 +113,26 @@ func (l *logins) Authenticate(_ context.Context, token, scope string) (Caller, e
 	return Caller{issuer, p[0], p[1], p[2] == "person"}, nil
 }
 
-type rules map[string]Rule
+type ruleSet map[string]Rule
 
-func (r rules) Rule(_ context.Context, repository, target string) (Rule, error) {
+func (r ruleSet) PutRule(_ context.Context, rule Rule, expected uint64, _ string) (uint64, bool, error) {
+	key := rule.Policy.Repository + " " + rule.Policy.Target
+	if _, err := rules.Encode(rule); err != nil {
+		return 0, false, err
+	}
+	if r[key].Policy.Version != expected {
+		return 0, false, reviews.ErrConflict
+	}
+	rule.Policy.Version = expected + 1
+	r[key] = rule
+	return expected + 1, false, nil
+}
+
+func (r ruleSet) Rule(_ context.Context, repository, target string) (Rule, error) {
 	if rule, ok := r[repository+" "+target]; ok {
 		return rule, nil
 	}
-	return Rule{}, ErrNotFound
+	return Rule{}, postgres.ErrNotFound
 }
 
 const (
@@ -132,17 +150,17 @@ type world struct {
 	*Service
 	store *memory
 	login *logins
-	rules rules
+	rules ruleSet
 	now   time.Time
 }
 
 func newWorld() *world {
 	w := &world{now: start, login: &logins{}, store: &memory{actors: map[[2]string]string{}, histories: map[Ref]*reviews.History{}}}
-	for _, s := range []string{"author", "reviewer", "agent", "ci", "watcher", "reader", "outsider"} {
+	for _, s := range []string{"author", "reviewer", "agent", "ci", "watcher", "reader", "outsider", "admin"} {
 		w.store.actors[[2]string{issuer, s}] = actor(s)
 	}
-	w.rules = rules{ref.Repository + " " + target: w.rule(1)}
-	w.Service = &Service{Logins: w.login, Rules: w.rules, Store: w.store, HumanClients: map[string]bool{"app": true}, Now: func() time.Time { return w.now }}
+	w.rules = ruleSet{ref.Repository + " " + target: w.rule(1)}
+	w.Service = &Service{Logins: w.login, Rules: w.rules, Store: w.store, HumanClients: map[string]bool{"app": true}, Administrators: map[string]bool{actor("admin"): true}, Now: func() time.Time { return w.now }}
 	return w
 }
 
@@ -219,6 +237,9 @@ func TestWholeReview(t *testing.T) {
 	v := w.view(t)
 	if !v.Decision.Ready || v.Snapshot.Reviews[0].Actor != actor("reviewer") || v.Snapshot.Checks[0].Producer != actor("ci") {
 		t.Fatalf("%+v", v)
+	}
+	if want := (map[string]string{actor("author"): "Name actor-author", actor("reviewer"): "Name actor-reviewer", actor("ci"): "Name actor-ci"}); !reflect.DeepEqual(v.Names, want) {
+		t.Fatalf("%v", v.Names)
 	}
 	if _, err := w.ObserveStatus(t.Context(), watcher, ObserveStatusRequest{id(5), ref, v.ReviewEpoch, true, true, false}); err != nil {
 		t.Fatal(err)
@@ -599,5 +620,42 @@ func TestHistoryNeverRunsBackward(t *testing.T) {
 	}
 	if e := w.events(); !e[1].At.Equal(e[0].At) {
 		t.Fatal(e[1].At)
+	}
+}
+
+func TestOnlyAdministratorsManageRules(t *testing.T) {
+	const admin = "admin app person"
+	w := newWorld()
+	next := w.rule(1)
+	next.Authors[actor("agent")] = true
+	for _, token := range []string{author, reviewer, agent, ci, watcher, reader, outsider, stranger, "admin app service", "admin assistant person"} {
+		if _, _, err := w.SetRule(t.Context(), token, next, 1); !errors.Is(err, ErrForbidden) {
+			t.Errorf("rule changed by %s: %v", token, err)
+		}
+		if _, err := w.Rule(t.Context(), token, ref.Repository, target); !errors.Is(err, ErrForbidden) {
+			t.Errorf("rule read by %s: %v", token, err)
+		}
+	}
+	if _, _, err := w.SetRule(t.Context(), admin, next, 0); !errors.Is(err, ErrStale) {
+		t.Errorf("outdated change: %v", err)
+	}
+	broken := next
+	broken.Policy.MinimumHumans = 9
+	if _, _, err := w.SetRule(t.Context(), admin, broken, 1); !errors.Is(err, ErrInvalid) {
+		t.Errorf("impossible rule: %v", err)
+	}
+	if v, _, err := w.SetRule(t.Context(), admin, next, 1); err != nil || v != 2 || w.login.scope != ScopeWriteRule {
+		t.Fatalf("%d %v %s", v, err, w.login.scope)
+	}
+	if r, err := w.Rule(t.Context(), admin, ref.Repository, target); err != nil || !r.Authors[actor("agent")] || r.Policy.Version != 2 || w.login.scope != ScopeReadRule {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := w.Rule(t.Context(), admin, ref.Repository, "refs/heads/other"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unmanaged target: %v", err)
+	}
+	// An administrator has no part in reviews unless a rule says so.
+	w.open(t)
+	if _, err := w.View(t.Context(), admin, ref); !errors.Is(err, ErrNotFound) {
+		t.Errorf("administrator reads any change: %v", err)
 	}
 }

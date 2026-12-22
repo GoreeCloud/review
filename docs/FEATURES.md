@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T12:30:04Z |
+| Last edited | 2026-12-22T13:06:37Z |
 | Status | Development candidate |
 
 ## Implemented
@@ -19,7 +19,9 @@ Offline review history candidate: append-only in-memory events, validated ordere
 
 Durable storage candidate: append-only, hash-linked PostgreSQL histories with exact-version writes, safe retries, verified loads, external checkpoint comparison, checksummed migrations and tested dump and restore. Not deployed. See [storage](STORAGE.md).
 
-Authenticated ingestion candidate: authors, reviewers and check producers come only from verified GoreeCloud Identity logins; server-owned rules decide what each may do; human and agent decisions stay separate; stale or repeated requests change nothing. No API or real issuer yet. See [ingestion](INGESTION.md).
+Authenticated ingestion candidate: authors, reviewers and check producers come only from verified GoreeCloud Identity logins; server-owned rules decide what each may do; human and agent decisions stay separate; stale or repeated requests change nothing. No real issuer yet. See [ingestion](INGESTION.md).
+
+Service API candidate: every operation over HTTP with an OpenAPI contract, versioned rules that only administrators change, per-caller limits and readiness. No server program, deployment or list of changes yet. See [service API](API.md).
 
 Personal data candidate: history accepts only registered random actor IDs; names and accounts live in a separate erasable table with its own database role, plus export of one person's events. Retention periods are approved, not enforced. See [personal data](PRIVACY.md).
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/GoreeCloud/review/server/policies"
 	"github.com/GoreeCloud/review/server/reviews"
+	"github.com/GoreeCloud/review/server/rules"
 	"github.com/GoreeCloud/review/server/store/postgres"
 )
 
@@ -25,6 +26,9 @@ const (
 	ScopeObserve = "review.change.observe"
 	ScopeReview  = "review.decision.write"
 	ScopeCheck   = "review.check.write"
+
+	ScopeReadRule  = "review.rule.read"
+	ScopeWriteRule = "review.rule.write"
 )
 
 var (
@@ -48,6 +52,9 @@ var (
 	ErrConflict = errors.New("event ID already used")
 	// ErrBusy means other writers kept winning. Resend the same request.
 	ErrBusy = errors.New("too many concurrent changes")
+	// ErrInsufficientScope is ErrForbidden for a login that never asked for the
+	// needed permission.
+	ErrInsufficientScope = fmt.Errorf("%w: the login lacks the scope", ErrForbidden)
 	// ErrMisconfigured means the server's own rules are unusable.
 	ErrMisconfigured = errors.New("review rules are misconfigured")
 )
@@ -61,50 +68,31 @@ type Caller struct {
 }
 
 // Authenticator verifies an access token for one exact scope and asks the
-// issuer whether it is still live. It returns ErrUnauthenticated, ErrForbidden
-// for a missing scope, or ErrUnavailable.
+// issuer whether it is still live. It returns ErrUnauthenticated,
+// ErrInsufficientScope or ErrUnavailable.
 type Authenticator interface {
 	Authenticate(ctx context.Context, token, scope string) (Caller, error)
 }
 
-// Rule is the server-owned configuration for one repository and target branch.
-// Every map is keyed by actor ID.
-type Rule struct {
-	// Policy lists the reviewers and, for each required check, the one actor
-	// whose results count.
-	Policy policies.Policy
-	// Authors may open changes.
-	Authors map[string]bool
-	// Observers are services that report what the repository contains: new
-	// commits, status and merge candidates.
-	Observers map[string]bool
-	// Readers may read without any other part in the change.
-	Readers map[string]bool
-}
+// Rule says who may do what. See package rules.
+type Rule = rules.Rule
 
-func (r Rule) involves(actor string) bool {
-	_, reviewer := r.Policy.Reviewers[actor]
-	for _, producer := range r.Policy.RequiredChecks {
-		if producer == actor {
-			return true
-		}
-	}
-	return reviewer || r.Authors[actor] || r.Observers[actor] || r.Readers[actor]
-}
-
-// Rules finds the current rule. It returns ErrNotFound for an unmanaged target.
+// Rules finds the current rule and stores new versions. It is implemented by
+// *postgres.Store and returns postgres.ErrNotFound for an unmanaged target.
 type Rules interface {
 	Rule(ctx context.Context, repository, target string) (Rule, error)
+	PutRule(ctx context.Context, rule Rule, expected uint64, by string) (version uint64, already bool, err error)
 }
 
 // Store is implemented by *postgres.Store.
 type Store interface {
 	FindActor(ctx context.Context, issuer, subject string) (string, error)
+	Actor(ctx context.Context, id string) (postgres.Actor, error)
 	Load(ctx context.Context, repository, change string, anchors ...reviews.Checkpoint) (*reviews.History, reviews.Checkpoint, error)
 	Append(ctx context.Context, e reviews.Event) (postgres.Result, error)
 }
 
-// Service applies the rules. All fields are required.
+// Service applies the rules. All fields but Administrators are required.
 type Service struct {
 	Logins Authenticator
 	Rules  Rules
@@ -113,7 +101,10 @@ type Service struct {
 	// Review app. A person's login from any other client, for example one used
 	// by an AI agent on their behalf, cannot record a human decision.
 	HumanClients map[string]bool
-	Now          func() time.Time
+	// Administrators are the actor IDs that may read and change rules. They come
+	// from the operator's own configuration and cannot be changed through here.
+	Administrators map[string]bool
+	Now            func() time.Time
 }
 
 // Receipt says where an event is stored. A repeated request returns the same
@@ -150,6 +141,9 @@ func (s *Service) login(ctx context.Context, token, scope string) (Caller, strin
 
 func (s *Service) rule(ctx context.Context, repository, target string) (Rule, error) {
 	rule, err := s.Rules.Rule(ctx, repository, target)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return Rule{}, ErrNotFound
+	}
 	if err != nil {
 		return Rule{}, err
 	}
@@ -181,7 +175,7 @@ func (s *Service) Open(ctx context.Context, token string, q OpenRequest) (Receip
 		return Receipt{}, err
 	}
 	if !rule.Authors[actor] {
-		if rule.involves(actor) {
+		if rule.Involves(actor) {
 			return Receipt{}, ErrForbidden
 		}
 		return Receipt{}, ErrNotFound
@@ -429,7 +423,7 @@ func (s *Service) load(ctx context.Context, ref Ref, actor string) (*reviews.His
 	if err != nil {
 		return nil, Rule{}, err
 	}
-	if !rule.involves(actor) {
+	if !rule.Involves(actor) {
 		return nil, Rule{}, ErrNotFound
 	}
 	return h, rule, nil
@@ -455,6 +449,9 @@ type View struct {
 	Version, ReviewEpoch, CheckEpoch uint64
 	Snapshot                         policies.Snapshot
 	Decision                         policies.Decision
+	// Names maps each actor ID in the snapshot to a display name. An erased
+	// actor has no name.
+	Names map[string]string
 }
 
 // View returns a change and evaluates it against the current policy.
@@ -470,5 +467,65 @@ func (s *Service) View(ctx context.Context, token string, ref Ref) (View, error)
 	var v View
 	v.Version, v.ReviewEpoch, v.CheckEpoch, v.Snapshot = h.Context()
 	v.Decision = policies.Evaluate(rule.Policy, v.Snapshot, s.Now())
+	ids := []string{v.Snapshot.Author}
+	for _, r := range v.Snapshot.Reviews {
+		ids = append(ids, r.Actor)
+	}
+	for _, c := range v.Snapshot.Checks {
+		ids = append(ids, c.Producer)
+	}
+	v.Names = map[string]string{}
+	for _, id := range ids {
+		if _, done := v.Names[id]; done {
+			continue
+		}
+		a, err := s.Store.Actor(ctx, id)
+		if err != nil {
+			return View{}, err
+		}
+		v.Names[id] = a.DisplayName
+	}
 	return v, nil
+}
+
+// administrator verifies a login that may manage rules. It must be a person
+// using a client that only people operate, so no service or agent can widen its
+// own access.
+func (s *Service) administrator(ctx context.Context, token, scope string) (string, error) {
+	caller, actor, err := s.login(ctx, token, scope)
+	if err != nil {
+		return "", err
+	}
+	if !s.Administrators[actor] || !caller.Person || !s.HumanClients[caller.ClientID] {
+		return "", ErrForbidden
+	}
+	return actor, nil
+}
+
+// Rule returns the current rule to an administrator.
+func (s *Service) Rule(ctx context.Context, token, repository, target string) (Rule, error) {
+	if _, err := s.administrator(ctx, token, ScopeReadRule); err != nil {
+		return Rule{}, err
+	}
+	return s.rule(ctx, repository, target)
+}
+
+// SetRule stores a new version of a rule. Expected is the version the
+// administrator last read, or zero to start governing a target. Open changes
+// must be observed again before new evidence counts under the new version.
+func (s *Service) SetRule(ctx context.Context, token string, rule Rule, expected uint64) (version uint64, already bool, err error) {
+	actor, err := s.administrator(ctx, token, ScopeWriteRule)
+	if err != nil {
+		return 0, false, err
+	}
+	version, already, err = s.Rules.PutRule(ctx, rule, expected, actor)
+	switch {
+	case errors.Is(err, rules.ErrInvalid), errors.Is(err, postgres.ErrUnknownActor):
+		return 0, false, ErrInvalid
+	case errors.Is(err, reviews.ErrConflict):
+		return 0, false, ErrStale
+	case err != nil:
+		return 0, false, fmt.Errorf("store rule: %w", err)
+	}
+	return version, already, nil
 }
