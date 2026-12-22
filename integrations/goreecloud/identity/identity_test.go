@@ -1,0 +1,333 @@
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	mesh "github.com/GoreeCloud/mesh/examples/mesh-identity-go"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	_ "github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/GoreeCloud/review/server/ingest"
+	"github.com/GoreeCloud/review/server/policies"
+	"github.com/GoreeCloud/review/server/reviews"
+	"github.com/GoreeCloud/review/server/store/postgres"
+)
+
+// issuer is a stand-in for one Identity Space. It signs real tokens over TLS
+// and answers live checks. The real engine is tested in GoreeCloud/identity.
+type issuer struct {
+	*httptest.Server
+	key     *rsa.PrivateKey
+	mu      sync.Mutex
+	revoked map[string]bool
+	down    bool
+}
+
+const secret = "synthetic-introspection-secret"
+
+func newIssuer(t *testing.T) *issuer {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &issuer{key: key, revoked: map[string]bool{}}
+	mux := http.NewServeMux()
+	reply := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+	}
+	mux.HandleFunc("GET /realms/personal/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, map[string]string{"issuer": i.name(), "jwks_uri": i.name() + "/certs", "introspection_endpoint": i.name() + "/introspect"})
+	})
+	mux.HandleFunc("GET /realms/personal/certs", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "one", Algorithm: "RS256", Use: "sig"}}})
+	})
+	mux.HandleFunc("POST /realms/personal/introspect", func(w http.ResponseWriter, r *http.Request) {
+		i.mu.Lock()
+		defer i.mu.Unlock()
+		if id, password, _ := r.BasicAuth(); i.down || id != Audience || password != secret {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		parsed, err := jwt.ParseSigned(r.FormValue("token"), []jose.SignatureAlgorithm{jose.RS256})
+		claims := map[string]any{}
+		if err != nil || parsed.Claims(&key.PublicKey, &claims) != nil || i.revoked[claims["jti"].(string)] {
+			reply(w, map[string]bool{"active": false})
+			return
+		}
+		claims["active"] = true
+		reply(w, claims)
+	})
+	i.Server = httptest.NewTLSServer(mux)
+	t.Cleanup(i.Close)
+	return i
+}
+
+func (i *issuer) name() string { return i.URL + "/realms/personal" }
+
+func (i *issuer) config() mesh.Config {
+	pool := x509.NewCertPool()
+	pool.AddCert(i.Certificate())
+	return mesh.Config{Issuer: i.name(), Audience: Audience, Secret: secret, RootCAs: pool,
+		Callers: map[string]mesh.CallerType{"review-app": mesh.Person, "assistant": mesh.Person, "agent": mesh.Service, "ci": mesh.Service, "sync": mesh.Service}}
+}
+
+func (i *issuer) connect(t *testing.T) *Authenticator {
+	t.Helper()
+	a, err := Connect(t.Context(), i.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// token signs a login. Changes override single claims; nil removes one.
+func (i *issuer) token(t *testing.T, subject, client string, person bool, scope string, changes map[string]any) string {
+	t.Helper()
+	now := time.Now().Unix()
+	claims := map[string]any{"iss": i.name(), "sub": subject, "aud": Audience, "azp": client, "client_id": client,
+		"scope": scope, "jti": rand.Text(), "iat": now, "exp": now + 300}
+	if person {
+		claims["auth_time"] = now - 60
+	}
+	maps.Copy(claims, changes)
+	maps.DeleteFunc(claims, func(_ string, v any) bool { return v == nil })
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: i.key},
+		(&jose.SignerOptions{}).WithType("at+jwt").WithHeader("kid", "one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := jwt.Signed(signer).Claims(claims).Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestAuthenticate(t *testing.T) {
+	i := newIssuer(t)
+	a := i.connect(t)
+	good := i.token(t, "person-1", "review-app", true, "review.decision.write openid", nil)
+	want := ingest.Caller{Issuer: i.name(), Subject: "person-1", ClientID: "review-app", Person: true}
+	if got, err := a.Authenticate(t.Context(), good, ingest.ScopeReview); err != nil || got != want {
+		t.Fatalf("%+v %v", got, err)
+	}
+	service := i.token(t, "service-1", "agent", false, ingest.ScopeReview, nil)
+	if got, err := a.Authenticate(t.Context(), service, ingest.ScopeReview); err != nil || got.Person {
+		t.Fatalf("%+v %v", got, err)
+	}
+	old := time.Now().Add(-10 * time.Minute).Unix()
+	parts := strings.Split(good, ".")
+	for name, c := range map[string]struct {
+		token string
+		want  error
+	}{
+		"none":            {"", ingest.ErrUnauthenticated},
+		"altered":         {parts[0] + "." + parts[1] + "x." + parts[2], ingest.ErrUnauthenticated},
+		"expired":         {i.token(t, "p", "review-app", true, ingest.ScopeReview, map[string]any{"iat": old, "exp": old + 300}), ingest.ErrUnauthenticated},
+		"other service":   {i.token(t, "p", "review-app", true, ingest.ScopeReview, map[string]any{"aud": "mesh-api"}), ingest.ErrUnauthenticated},
+		"unknown client":  {i.token(t, "p", "other-app", true, ingest.ScopeReview, nil), ingest.ErrUnauthenticated},
+		"agent as person": {i.token(t, "p", "agent", true, ingest.ScopeReview, nil), ingest.ErrUnauthenticated},
+		"person as agent": {i.token(t, "p", "review-app", false, ingest.ScopeReview, nil), ingest.ErrUnauthenticated},
+		"other scope":     {i.token(t, "p", "review-app", true, ingest.ScopeRead, nil), ingest.ErrForbidden},
+		"wider scope":     {i.token(t, "p", "review-app", true, "review.decision review.decision.write.all", nil), ingest.ErrForbidden},
+	} {
+		if got, err := a.Authenticate(t.Context(), c.token, ingest.ScopeReview); !errors.Is(err, c.want) || got != (ingest.Caller{}) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+	revoked := i.token(t, "p", "review-app", true, ingest.ScopeReview, map[string]any{"jti": "revoked"})
+	i.revoked["revoked"] = true
+	if _, err := a.Authenticate(t.Context(), revoked, ingest.ScopeReview); !errors.Is(err, ingest.ErrUnauthenticated) {
+		t.Errorf("revoked: %v", err)
+	}
+	i.mu.Lock()
+	i.down = true
+	i.mu.Unlock()
+	if _, err := a.Authenticate(t.Context(), good, ingest.ScopeReview); !errors.Is(err, ingest.ErrUnavailable) {
+		t.Errorf("outage: %v", err)
+	}
+	// Otherwise complete, so only the audience can be the reason.
+	other := i.config()
+	other.Audience = "mesh-api"
+	if _, err := Connect(t.Context(), other); !errors.Is(err, mesh.ErrConfiguration) {
+		t.Errorf("another audience: %v", err)
+	}
+}
+
+// --- the whole path: signed login, rules, PostgreSQL ---
+
+func database(t *testing.T) (owner *sql.DB, service *postgres.Store) {
+	t.Helper()
+	raw := os.Getenv("REVIEW_TEST_DATABASE_URL")
+	if raw == "" {
+		t.Fatal("REVIEW_TEST_DATABASE_URL is required; see server/store/postgres/integration")
+	}
+	open := func(name, role string) *sql.DB {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal("REVIEW_TEST_DATABASE_URL is not a URL")
+		}
+		u.Path = "/" + name
+		if role != "" {
+			q := u.Query()
+			q.Set("role", role)
+			u.RawQuery = q.Encode()
+		}
+		db, err := sql.Open("pgx", u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		return db
+	}
+	name := "review_test_" + strings.ToLower(rand.Text())
+	admin := open("postgres", "")
+	if _, err := admin.ExecContext(t.Context(), "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := admin.ExecContext(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
+	})
+	owner = open(name, "")
+	if err := postgres.Migrate(t.Context(), owner); err != nil {
+		t.Fatal(err)
+	}
+	grants, err := os.ReadFile("../../../server/store/postgres/service-role.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.ExecContext(t.Context(), string(grants)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := postgres.New(t.Context(), open(name, "goreecloud_review_service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return owner, s
+}
+
+type fixed ingest.Rule
+
+func (f fixed) Rule(_ context.Context, repository, target string) (ingest.Rule, error) {
+	if repository != f.Policy.Repository || target != f.Policy.Target {
+		return ingest.Rule{}, ingest.ErrNotFound
+	}
+	return ingest.Rule(f), nil
+}
+
+func TestSignedLoginToStoredReview(t *testing.T) {
+	i := newIssuer(t)
+	owner, store := database(t)
+	ids := map[string]string{}
+	for _, subject := range []string{"author", "human", "bot", "ci", "sync"} {
+		id, err := store.RegisterActor(t.Context(), i.name(), subject, "Synthetic "+subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[subject] = id
+	}
+	const target = "refs/heads/main"
+	s := &ingest.Service{Logins: i.connect(t), Store: store, HumanClients: map[string]bool{"review-app": true}, Now: time.Now,
+		Rules: fixed{Policy: policies.Policy{Repository: "repo-1", Target: target, Version: 1, MinimumHumans: 1, MaxEvidenceAge: time.Hour,
+			Reviewers:      map[string]policies.ActorKind{ids["human"]: policies.Human, ids["bot"]: policies.Agent},
+			RequiredChecks: map[string]string{"tests": ids["ci"]}},
+			Authors: map[string]bool{ids["author"]: true}, Observers: map[string]bool{ids["sync"]: true}}}
+	ref := ingest.Ref{Repository: "repo-1", Change: "change-1"}
+	head, merge := strings.Repeat("a", 40), strings.Repeat("d", 40)
+	n := 0
+	id := func() string { n++; return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
+	person := func(subject, client, scope string) string { return i.token(t, subject, client, true, scope, nil) }
+	service := func(subject, scope string) string {
+		return i.token(t, subject, map[string]string{"bot": "agent"}[subject]+map[string]string{"ci": "ci", "sync": "sync"}[subject], false, scope, nil)
+	}
+	must := func(r ingest.Receipt, err error) {
+		t.Helper()
+		if err != nil || r.AlreadyRecorded {
+			t.Fatalf("%+v %v", r, err)
+		}
+	}
+	view := func() ingest.View {
+		t.Helper()
+		v, err := s.View(t.Context(), person("author", "review-app", ingest.ScopeRead), ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	must(s.Open(t.Context(), person("author", "review-app", ingest.ScopeAuthor),
+		ingest.OpenRequest{EventID: id(), Ref: ref, Target: target, Head: head, Base: strings.Repeat("b", 40)}))
+	must(s.ObserveCandidate(t.Context(), service("sync", ingest.ScopeObserve),
+		ingest.ObserveCandidateRequest{EventID: id(), Ref: ref, Epoch: 1, Head: head, Candidate: merge}))
+	must(s.RecordCheck(t.Context(), service("ci", ingest.ScopeCheck),
+		ingest.CheckRequest{EventID: id(), Ref: ref, Epoch: view().CheckEpoch, Head: head, Candidate: merge, Name: "tests", Passed: true}))
+	approve := func(token string) (ingest.Receipt, error) {
+		return s.Decide(t.Context(), token, ingest.DecisionRequest{EventID: id(), Ref: ref, Epoch: view().ReviewEpoch, Head: head, State: policies.Approved})
+	}
+	must(approve(service("bot", ingest.ScopeReview)))
+	if view().Decision.Ready {
+		t.Fatal("an agent satisfied the human requirement")
+	}
+	for name, token := range map[string]string{
+		"the human through an assistant": person("human", "assistant", ingest.ScopeReview),
+		"the author":                     person("author", "review-app", ingest.ScopeReview),
+	} {
+		if _, err := approve(token); !errors.Is(err, ingest.ErrForbidden) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	login := person("human", "review-app", ingest.ScopeReview)
+	q := ingest.DecisionRequest{EventID: id(), Ref: ref, Epoch: view().ReviewEpoch, Head: head, State: policies.Approved}
+	must(s.Decide(t.Context(), login, q))
+	if v := view(); !v.Decision.Ready || v.Decision.HumanApprovals != 1 {
+		t.Fatalf("%+v", v.Decision)
+	}
+	before := view().Version
+	if r, err := s.Decide(t.Context(), login, q); err != nil || !r.AlreadyRecorded || view().Version != before {
+		t.Fatalf("captured request sent again: %+v %v", r, err)
+	}
+
+	// The stored record holds random IDs only, and still verifies.
+	h, _, err := store.Load(t.Context(), ref.Repository, ref.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := h.Events()[len(h.Events())-1]; e.Actor != ids["human"] || e.Kind != reviews.ReviewRecorded {
+		t.Fatalf("%+v", e)
+	}
+	var leaks int
+	if err := owner.QueryRowContext(t.Context(), `SELECT count(*) FROM goreecloud_review.events
+		WHERE convert_from(payload, 'UTF8') ~ 'human|author@|realms|review-app|Synthetic'`).Scan(&leaks); err != nil || leaks != 0 {
+		t.Fatalf("%d events contain login details: %v", leaks, err)
+	}
+
+	// Signing the human out stops them at once, without waiting for expiry.
+	last := i.token(t, "human", "review-app", true, ingest.ScopeReview, map[string]any{"jti": "signed-out"})
+	i.mu.Lock()
+	i.revoked["signed-out"] = true
+	i.mu.Unlock()
+	if _, err := approve(last); !errors.Is(err, ingest.ErrUnauthenticated) {
+		t.Fatal(err)
+	}
+}

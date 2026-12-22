@@ -54,6 +54,14 @@ func TestActorIDsAreRandomAndStable(t *testing.T) {
 	if got, err := s.Actor(t.Context(), id); err != nil || got != want {
 		t.Fatalf("%+v %v", got, err)
 	}
+	if found, err := s.FindActor(t.Context(), issuer, "jordan@example.test"); err != nil || found != id {
+		t.Fatalf("%s %v", found, err)
+	}
+	for _, unknown := range [][2]string{{issuer, "nobody"}, {"https://other.example", "jordan@example.test"}, {issuer, ""}, {issuer, "a\x00"}} {
+		if _, err := s.FindActor(t.Context(), unknown[0], unknown[1]); !errors.Is(err, postgres.ErrUnknownActor) {
+			t.Errorf("%q: %v", unknown, err)
+		}
+	}
 	other, err := s.RegisterActor(t.Context(), "https://other.example", "jordan@example.test", "Jordan")
 	if err != nil || other == id {
 		t.Fatalf("same subject at another issuer shares an ID: %v", err)
@@ -102,6 +110,13 @@ func TestOnlyRegisteredActorsEnterHistory(t *testing.T) {
 	}
 	if _, now := load(t, s); now != head {
 		t.Fatal("refused review changed the history")
+	}
+	record(t, s, next(h, "candidate", reviews.CandidateChanged))
+	h, _ = load(t, s)
+	check := next(h, "check", reviews.CheckRecorded)
+	check.Producer = "jordans-laptop"
+	if _, err := s.Append(t.Context(), check); !errors.Is(err, postgres.ErrUnknownActor) {
+		t.Fatalf("unregistered producer: %v", err)
 	}
 }
 
@@ -159,6 +174,9 @@ func TestErasureRemovesDetailsAndKeepsHistory(t *testing.T) {
 	}
 	if r, err := s.Append(t.Context(), review); err != nil || !r.AlreadyRecorded {
 		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := s.FindActor(t.Context(), issuer, "jordan@example.test"); !errors.Is(err, postgres.ErrUnknownActor) {
+		t.Fatalf("an erased login is still recognized: %v", err)
 	}
 	if fresh := register(t, s, "jordan@example.test", "Jordan Example"); fresh == id {
 		t.Fatal("a returning person was linked to their erased history")

@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T12:13:04Z |
+| Last edited | 2026-12-22T12:30:04Z |
 | Status | Development candidate; not deployed |
 
 `server/store/postgres` keeps each change's review history in PostgreSQL. It uses only Go's `database/sql`; the program that opens the pool chooses and pins the driver. No service, endpoint or deployment uses it yet.
@@ -19,10 +19,10 @@
 
 ## Limits
 
-- The store does not authenticate actors or evidence. Callers must do that first.
+- The store does not authenticate actors or evidence. [Package ingest](INGESTION.md) does that first; do not call `Append` directly for someone else.
 - Inside the database, an administrator can disable triggers and rewrite a complete, valid-looking history or cut its newest events. The [witness](WITNESS.md) keeps checkpoints on another machine to reveal this; without it running, such a rewrite goes unnoticed.
 - An append rereads the full history, up to 10,000 events. One append at 9,999 events took about 0.3 seconds on a development server; this is one measurement, not a benchmark.
-- Events are permanent. They may name people only by a registered random actor ID; see [personal data](PRIVACY.md) for erasure, other fields and proposed retention.
+- Events are permanent. They may name people only by a registered random actor ID; see [personal data](PRIVACY.md) for erasure, other fields and retention.
 
 ## Set up
 
@@ -40,4 +40,4 @@ The payload is one JSON object with fixed field order, UTC timestamps and no opt
 
 ## Tests
 
-Integration tests need a disposable PostgreSQL server and fail, rather than skip, without one. They create and drop databases, so never point them at real data. They and the witness command are separate Go modules so the driver (`github.com/jackc/pgx/v5`, MIT) stays out of the product's dependencies. `.github/workflows/storage.yml` shows the exact setup.
+Integration tests need a disposable PostgreSQL server and fail, rather than skip, without one. They create and drop databases, so never point them at real data. They, the witness command and the Identity connection are separate Go modules so the driver (`github.com/jackc/pgx/v5`, MIT) stays out of the product's dependencies. `.github/workflows/storage.yml` shows the exact setup.

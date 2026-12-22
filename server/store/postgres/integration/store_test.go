@@ -38,6 +38,7 @@ const (
 	change   = "change"
 	authorID = "actor-aaaaaaaaaaaaaaaaaaaaaaaaaa"
 	humanID  = "actor-bbbbbbbbbbbbbbbbbbbbbbbbbb"
+	ciID     = "actor-cccccccccccccccccccccccccc"
 )
 
 var now = time.Date(2026, 12, 22, 12, 0, 0, 123456789, time.UTC)
@@ -111,7 +112,8 @@ func setup(t *testing.T) (string, *sql.DB, *postgres.Store) {
 	}
 	exe(t, owner, string(grants))
 	exe(t, owner, `INSERT INTO goreecloud_review.actors (actor_id, issuer, subject, display_name) VALUES
-		($1, 'https://issuer.example', 'subject-a', 'Test Author'), ($2, 'https://issuer.example', 'subject-b', 'Test Reviewer')`, authorID, humanID)
+		($1, 'https://issuer.example', 'subject-a', 'Test Author'), ($2, 'https://issuer.example', 'subject-b', 'Test Reviewer'),
+		($3, 'https://issuer.example', 'subject-c', 'Test CI')`, authorID, humanID, ciID)
 	return name, owner, service(t, name)
 }
 
@@ -139,7 +141,7 @@ func next(h *reviews.History, id string, k reviews.Kind) reviews.Event {
 	case reviews.CandidateChanged:
 		e.Candidate = strings.Repeat("c", 40)
 	case reviews.CheckRecorded:
-		e.EvidenceEpoch, e.CheckName, e.Producer, e.Candidate, e.Passed = checkEpoch, "ci", "producer", s.Candidate, true
+		e.EvidenceEpoch, e.CheckName, e.Producer, e.Candidate, e.Passed = checkEpoch, "ci", ciID, s.Candidate, true
 	}
 	return e
 }
@@ -177,7 +179,7 @@ func isReady(h *reviews.History) bool {
 	_, s := h.Snapshot()
 	return policies.Evaluate(policies.Policy{Repository: repo, Target: "refs/heads/main", Version: 1, MinimumHumans: 1,
 		Reviewers:      map[string]policies.ActorKind{humanID: policies.Human},
-		RequiredChecks: map[string]string{"ci": "producer"}, MaxEvidenceAge: time.Hour}, s, now).Ready
+		RequiredChecks: map[string]string{"ci": ciID}, MaxEvidenceAge: time.Hour}, s, now).Ready
 }
 
 func TestHistorySurvivesReconnect(t *testing.T) {

@@ -2,10 +2,10 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T12:13:04Z |
-| Status | Development candidate; retention periods proposed, not approved |
+| Last edited | 2026-12-22T12:30:04Z |
+| Status | Development candidate; retention periods approved, not enforced |
 
 Review history can never be edited, so it must not contain personal details. Events name people and agents only by a random actor ID. Names and account details live in one separate table, where they can be erased without breaking the history.
 
@@ -16,7 +16,7 @@ Review history can never be edited, so it must not contain personal details. Eve
 | Random actor ID, decisions, times, commit IDs | Permanent history and the witness log (no actor IDs in the log) | No |
 | Account issuer, account subject, display name | `goreecloud_review.actors` | Yes |
 
-The store refuses an event whose author or reviewer is not a registered actor ID, so a name or email address in those fields cannot enter history.
+The store refuses an event whose author, reviewer or check producer is not a registered actor ID, so a name or email address in those fields cannot enter history.
 
 ## Rules for callers
 
@@ -24,7 +24,7 @@ The store cannot recognize personal details in other fields. Callers must keep t
 
 - Use random or numeric IDs for events, repositories and changes, not titles or account names.
 - Avoid branch names that contain a person's name. Target branches are stored permanently.
-- Name check producers after systems, not people.
+- Name checks after what they test, not after people.
 - Comments and other free text must never be added to events. Store them separately with their own erasure.
 
 ## Erase a person
@@ -45,11 +45,11 @@ If the person returns, they get a new ID with no link to the old one. The new ID
 
 `Actor` returns their stored details, and `ActorEvents` returns every event that names their ID. Do this before erasure; afterwards the two cannot be connected.
 
-## Proposed retention
+## Retention
 
-These periods need the founder's approval. Nothing enforces them yet.
+The founder approved these periods on December 22, 2026. Nothing enforces them yet.
 
-| Data | Proposed period |
+| Data | Period |
 | --- | --- |
 | Review history | Kept while its repository is governed by Review; no automatic deletion |
 | Account details and display name | While the person has access; erased within 30 days after access ends or on request |

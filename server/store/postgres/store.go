@@ -119,9 +119,10 @@ func (s *Store) Append(ctx context.Context, e reviews.Event) (Result, error) {
 			return Result{}, err
 		}
 	}
-	// Creation names an author and a review names an actor; other events name
-	// nobody. Histories are permanent, so only registered random IDs may enter.
-	for _, id := range []string{e.Author, e.Actor} {
+	// Creation names an author, a review an actor and a check a producer; other
+	// events name nobody. Histories are permanent, so only registered random IDs
+	// may enter.
+	for _, id := range []string{e.Author, e.Actor, e.Producer} {
 		if id == "" {
 			continue
 		}
