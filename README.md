@@ -2,16 +2,16 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T11:51:12Z |
+| Last edited | 2026-12-22T12:30:04Z |
 | Status | Development candidate |
 
 **Code review. Governed merges. Independent control.**
 
 Planned open-source, self-hosted engineering governance platform with a native Android client and browser management interface. Review will provide pull requests, revision-aware code review, approval policies, merge authorization, engineering governance, review history and durable merge queues across supported Git providers.
 
-This development candidate has a revision-bound policy evaluator, a review history model, a durable PostgreSQL history store and a witness command that detects rewritten history, each tested only with synthetic data. No application, running server, supported operating system, live integration, APK or release is available yet. Repository hosting and branch enforcement remain with the configured Git provider. Review will not bypass protected branches.
+This development candidate has a revision-bound policy evaluator, a review history model, a durable PostgreSQL history store, authenticated ingestion and a witness command that detects rewritten history, each tested only with synthetic data. No application, running server, supported operating system, live integration, APK or release is available yet. Repository hosting and branch enforcement remain with the configured Git provider. Review will not bypass protected branches.
 
 - [Roadmap](docs/ROADMAP.md)
 - [Features](docs/FEATURES.md)

@@ -35,7 +35,7 @@ jobs:
           cache: false
       - name: Verify dependencies
         run: |
-          for module in server/store/postgres/integration tools/witness; do
+          for module in server/store/postgres/integration tools/witness integrations/goreecloud/identity; do
             (cd "$module" && go mod tidy -diff && go mod verify)
           done
       - name: Test against PostgreSQL
@@ -43,14 +43,14 @@ jobs:
           REVIEW_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
           REVIEW_TEST_PG_CLIENT: docker exec -i ${{ job.services.postgres.id }}
         run: |
-          test -z "$(gofmt -l server tools)"
-          for module in server/store/postgres/integration tools/witness; do
+          test -z "$(gofmt -l server tools integrations)"
+          for module in server/store/postgres/integration tools/witness integrations/goreecloud/identity; do
             (cd "$module" && go vet ./... &&
               go test -count=1 -race -v -coverpkg=github.com/GoreeCloud/review/... -coverprofile=coverage.out ./... &&
               go tool cover -func=coverage.out)
           done
       - name: Check known vulnerabilities
         run: |
-          for module in . server/store/postgres/integration tools/witness; do
+          for module in . server/store/postgres/integration tools/witness integrations/goreecloud/identity; do
             go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -C "$module" -test ./...
           done
