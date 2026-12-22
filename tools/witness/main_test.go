@@ -41,6 +41,9 @@ func write(t *testing.T, content string, mode os.FileMode) string {
 	if err := os.WriteFile(path, []byte(content), mode); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(path, mode); err != nil { // whatever the umask
+		t.Fatal(err)
+	}
 	return path
 }
 
@@ -291,9 +294,14 @@ func TestFailedRunReplacesEarlierSuccess(t *testing.T) {
 	expect(t, exitProtected, "0 failures", "status", "-log", log)
 	holder.Close()
 	// A 1 KiB file limit on a separate process stands in for a full disk. The log
-	// already holds two checkpoints, and the long name makes a third overflow.
-	d.review(t, "a", "one")
-	expect(t, exitProtected, "1 checkpoints recorded", "run", "-log", log, "-database-url-file", d.urlFile)
+	// already holds three checkpoints, and the long name makes a fourth overflow.
+	for _, id := range []string{"one", "two"} {
+		d.review(t, "a", id)
+		expect(t, exitProtected, "1 checkpoints recorded", "run", "-log", log, "-database-url-file", d.urlFile)
+	}
+	if info, err := os.Stat(log); err != nil || info.Size() >= 1024 || info.Size() < 700 {
+		t.Fatalf("the log does not suit this test: %v %v", info, err)
+	}
 	d.create(t, strings.Repeat("p", 200))
 	program := filepath.Join(t.TempDir(), "gc-review-witness")
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", program, ".").CombinedOutput(); err != nil {
