@@ -6,24 +6,20 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/GoreeCloud/review/server/store/postgres"
+	"github.com/GoreeCloud/review/server/store/postgres/connect"
 	"github.com/GoreeCloud/review/server/witness"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // Exit codes are stable so that monitoring can tell damage from an outage.
@@ -153,7 +149,7 @@ func pass(ctx context.Context, logPath, urlFile string, record bool, now func() 
 		return witness.Report{}, false, err
 	}
 	defer log.Close()
-	db, err := connect(urlFile)
+	db, err := connect.Open(urlFile, "gc-review-witness", true)
 	if err != nil {
 		return witness.Report{}, true, err
 	}
@@ -164,51 +160,6 @@ func pass(ctx context.Context, logPath, urlFile string, record bool, now func() 
 	}
 	report, err := witness.Check(ctx, store, log, record, now)
 	return report, true, err
-}
-
-// connect reads the database URL from a private file, so that a password never
-// appears in the process list or environment.
-func connect(path string) (*sql.DB, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("database URL file: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return nil, errors.New("database URL file must be a regular file that only its owner can access")
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("database URL file: %w", err)
-	}
-	config, err := pgx.ParseConfig(strings.TrimSpace(string(content)))
-	if err != nil {
-		// The driver's message can quote parts of the URL.
-		return nil, errors.New("database URL file does not contain a valid PostgreSQL URL")
-	}
-	if err := requireVerifiedTransport(config); err != nil {
-		return nil, err
-	}
-	config.RuntimeParams["default_transaction_read_only"] = "on"
-	config.RuntimeParams["application_name"] = "gc-review-witness"
-	return stdlib.OpenDB(*config), nil
-}
-
-// requireVerifiedTransport refuses any address the driver might try where the
-// server is not authenticated: an impostor could show the witness a false
-// history. Local connections do not need TLS.
-func requireVerifiedTransport(config *pgx.ConnConfig) error {
-	verified := func(host string, encrypted, checked bool) bool {
-		ip := net.ParseIP(host)
-		return strings.HasPrefix(host, "/") || host == "localhost" || ip != nil && ip.IsLoopback() || encrypted && checked
-	}
-	ok := verified(config.Host, config.TLSConfig != nil, config.TLSConfig != nil && !config.TLSConfig.InsecureSkipVerify)
-	for _, f := range config.Fallbacks {
-		ok = ok && verified(f.Host, f.TLSConfig != nil, f.TLSConfig != nil && !f.TLSConfig.InsecureSkipVerify)
-	}
-	if !ok {
-		return errors.New("a remote database needs sslmode=verify-full")
-	}
-	return nil
 }
 
 func statusPath(logPath string) string { return logPath + ".status.json" }

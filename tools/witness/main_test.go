@@ -16,6 +16,7 @@ import (
 	"github.com/GoreeCloud/review/server/policies"
 	"github.com/GoreeCloud/review/server/reviews"
 	"github.com/GoreeCloud/review/server/store/postgres"
+	"github.com/GoreeCloud/review/server/store/postgres/connect"
 	"github.com/GoreeCloud/review/server/witness"
 )
 
@@ -69,44 +70,6 @@ func TestMissingLogIsNotCreated(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(log)); len(entries) != 0 {
 		t.Fatalf("left files: %v", entries)
-	}
-}
-
-func TestConnectionPolicy(t *testing.T) {
-	for _, u := range []string{
-		"postgres://u:secret@db.example/x",
-		"postgres://u:secret@db.example/x?sslmode=disable",
-		"postgres://u:secret@db.example/x?sslmode=prefer",
-		"postgres://u:secret@db.example/x?sslmode=require",
-		"postgres://u:secret@127.0.0.1,db.example/x?sslmode=disable",
-		"postgres://u:secret@192.0.2.1/x?sslmode=allow",
-	} {
-		if db, err := connect(write(t, u, 0o600)); err == nil || !strings.Contains(err.Error(), "verify-full") {
-			t.Errorf("%s: %v %v", u, db, err)
-		}
-	}
-	for _, u := range []string{
-		"postgres://u@db.example/x?sslmode=verify-full\n",
-		"postgres://u@127.0.0.1/x?sslmode=disable",
-		"postgres://u@[::1]/x",
-		"postgres://u@localhost/x",
-		"postgres:///x?host=/run/postgresql",
-	} {
-		db, err := connect(write(t, u, 0o600))
-		if err != nil {
-			t.Errorf("%s: %v", u, err)
-			continue
-		}
-		db.Close()
-	}
-	if _, err := connect(write(t, "postgres://u@localhost/x", 0o640)); err == nil || !strings.Contains(err.Error(), "only its owner") {
-		t.Errorf("shared file: %v", err)
-	}
-	if _, err := connect(t.TempDir()); err == nil {
-		t.Error("directory accepted")
-	}
-	if _, err := connect(write(t, "postgres://u:hunter2@localhost:notaport/x", 0o600)); err == nil || strings.Contains(err.Error(), "hunter2") {
-		t.Errorf("invalid URL: %v", err)
 	}
 }
 
@@ -379,7 +342,7 @@ func TestWitnessRoleIsReadOnly(t *testing.T) {
 	// Even an over-privileged login is held to read-only transactions.
 	u, _ := url.Parse(env(t, "REVIEW_TEST_DATABASE_URL"))
 	u.Path = "/" + d.name
-	strong, err := connect(write(t, u.String(), 0o600))
+	strong, err := connect.Open(write(t, u.String(), 0o600), "test", true)
 	if err != nil {
 		t.Fatal(err)
 	}

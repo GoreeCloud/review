@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	mesh "github.com/GoreeCloud/mesh/examples/mesh-identity-go"
+	"github.com/GoreeCloud/identity/integrations/oidc/accesstoken"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -86,11 +86,11 @@ func newIssuer(t *testing.T) *issuer {
 
 func (i *issuer) name() string { return i.URL + "/realms/personal" }
 
-func (i *issuer) config() mesh.Config {
+func (i *issuer) config() accesstoken.Config {
 	pool := x509.NewCertPool()
 	pool.AddCert(i.Certificate())
-	return mesh.Config{Issuer: i.name(), Audience: Audience, Secret: secret, RootCAs: pool,
-		Callers: map[string]mesh.CallerType{"review-app": mesh.Person, "assistant": mesh.Person, "agent": mesh.Service, "ci": mesh.Service, "sync": mesh.Service}}
+	return accesstoken.Config{Issuer: i.name(), Audience: Audience, Secret: secret, RootCAs: pool,
+		Callers: map[string]accesstoken.CallerType{"review-app": accesstoken.Person, "assistant": accesstoken.Person, "agent": accesstoken.Service, "ci": accesstoken.Service, "sync": accesstoken.Service}}
 }
 
 func (i *issuer) connect(t *testing.T) *Authenticator {
@@ -171,8 +171,13 @@ func TestAuthenticate(t *testing.T) {
 	// Otherwise complete, so only the audience can be the reason.
 	other := i.config()
 	other.Audience = "mesh-api"
-	if _, err := Connect(t.Context(), other); !errors.Is(err, mesh.ErrConfiguration) {
+	if _, err := Connect(t.Context(), other); !errors.Is(err, accesstoken.ErrConfiguration) {
 		t.Errorf("another audience: %v", err)
+	}
+	forwarding := i.config()
+	forwarding.Callers["mesh-api"] = accesstoken.Intermediary
+	if _, err := Connect(t.Context(), forwarding); !errors.Is(err, accesstoken.ErrConfiguration) {
+		t.Errorf("intermediary: %v", err)
 	}
 }
 

@@ -4,9 +4,11 @@
 -- Apply this file again after every migration; repeating it is safe.
 DO $$
 BEGIN
-    CREATE ROLE goreecloud_review_service NOLOGIN;
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'goreecloud_review_service') THEN
+        CREATE ROLE goreecloud_review_service NOLOGIN;
+    END IF;
 EXCEPTION WHEN duplicate_object OR unique_violation THEN
-    NULL;
+    NULL; -- created by a concurrent run
 END $$;
 
 REVOKE ALL ON SCHEMA goreecloud_review FROM PUBLIC;

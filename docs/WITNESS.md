@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T12:13:04Z |
+| Last edited | 2026-12-22T18:07:15Z |
 | Status | Development candidate; not deployed |
 
 A database administrator can rewrite review history so that it still looks valid. `gc-review-witness` makes that visible. It runs on another machine, reads the review database with a read-only login, and keeps the newest checkpoint of every history in its own append-only log. Each run proves that today's history still contains what was recorded before.
@@ -27,7 +27,7 @@ A history that fails keeps its old checkpoint and fails on every later run until
 
 ## Set up
 
-1. As the schema owner, apply `server/store/postgres/witness-role.sql`, then grant `goreecloud_review_witness` to a login role used only by the witness.
+1. Run `gc-review-server migrate` as the schema owner, then grant `goreecloud_review_witness` to a login role used only by the witness.
 2. On the witness machine, build with `go build -o gc-review-witness .` in `tools/witness`.
 3. Put the database URL in a file that only the witness user can read. A remote server must use `sslmode=verify-full`; anything weaker is refused, because an impostor could show a false history.
 4. Create the log once: `gc-review-witness init -log FILE`. A missing log is an error in every other command. Never recreate one to clear a failure: that forgets every checkpoint.

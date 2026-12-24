@@ -2,10 +2,10 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T13:06:37Z |
-| Status | Development candidate; no server program or deployment |
+| Last edited | 2026-12-22T18:07:15Z |
+| Status | Development candidate; not deployed |
 
 Package `server/api` offers [authenticated ingestion](INGESTION.md) over HTTP. It decides nothing itself. The contract is [`server/api/openapi.json`](../server/api/openapi.json), also served at `/v1/openapi.json`. Tests fail if the contract and the code differ.
 
@@ -46,11 +46,11 @@ Every version of a rule is kept with who made it and when. Replacing a rule need
 
 ## Run it safely
 
-There is no server program yet. Whoever builds one must use `api.Server`, serve only TLS on a private network, and send every login through `api.NewLimiter`. Browser pages on other sites cannot call the API, because it sends no cross-origin permission.
+Use the [server program](SERVER.md), which applies these limits and refuses unsafe configurations. Browser pages on other sites cannot call the API, because it sends no cross-origin permission.
 
 ## Not covered yet
 
 - Listing changes, such as an inbox of reviews waiting for someone.
-- Enrolling people, erasing details and exporting data over HTTP.
+- Enrolling people, erasing details and exporting data over HTTP. The server program has commands for these.
 - Notifications and live updates.
 - A database administrator can add a rule version directly. The [witness](WITNESS.md) does not watch rules yet.
