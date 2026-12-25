@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -30,16 +31,23 @@ const (
 	exitIntegrity = 3 // stored history contradicts what was witnessed
 )
 
+// notices is made by tools/notices.
+//
+//go:embed NOTICES.txt
+var notices string
+
 const usage = `Usage:
   gc-review-witness init   -log FILE
   gc-review-witness run    -log FILE -database-url-file FILE [-timeout 10m]
   gc-review-witness verify -log FILE -database-url-file FILE [-timeout 10m]
   gc-review-witness status -log FILE [-max-age 2h]
+  gc-review-witness licenses
 
 init    starts a new, empty witness log; it never replaces one
 run     verifies every history, then records new checkpoints and the outcome
 verify  verifies without recording anything, for example after a restore
 status  reports the last run; it fails if that run failed or is too old
+licenses  prints the licenses of the software in this program
 
 Exit codes: 0 protected, 1 not confirmed, 2 wrong usage, 3 integrity failure
 `
@@ -90,6 +98,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, now func(
 		flags.DurationVar(&timeout, "timeout", 10*time.Minute, "")
 	case "status":
 		flags.DurationVar(&maxAge, "max-age", 2*time.Hour, "")
+	case "licenses":
+		if len(args) > 1 {
+			fmt.Fprint(stderr, usage)
+			return exitUsage
+		}
+		if _, err := io.WriteString(stdout, notices); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUnknown
+		}
+		return exitProtected
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitProtected

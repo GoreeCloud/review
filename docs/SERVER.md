@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-25T00:59:04Z |
+| Last edited | 2026-12-25T01:38:09Z |
 | Status | Development candidate; not deployed or released |
 
 `gc-review-server` serves the [API](API.md) and gives its operator the tasks that are not available over the network. You need your own PostgreSQL 18 server and your own GoreeCloud Identity issuer.
@@ -50,7 +50,7 @@ The server does not start if the database is not up to date, if its database log
 
 ## Run it
 
-Run it as an ordinary user. The container has no shell and only the program and public certificate authorities. Give it a read-only file system, no capabilities and a private network.
+Run it as an ordinary user. The container has no shell and only the program, public certificate authorities and the licenses of both. Give it a read-only file system, no capabilities and a private network.
 
 On `SIGTERM` it stops accepting requests and finishes those it has, for up to 25 seconds. Give it at least 30 seconds before force. Restart it after replacing a certificate or secret.
 

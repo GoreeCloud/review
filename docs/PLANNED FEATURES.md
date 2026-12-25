@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-25T00:59:04Z |
+| Last edited | 2026-12-25T01:38:09Z |
 | Status | Plans only; nothing here works yet |
 
 See [implemented features](IMPLEMENTED%20FEATURES.md) for what exists and the [roadmap](ROADMAP.md) for the order.
@@ -15,7 +15,6 @@ See [implemented features](IMPLEMENTED%20FEATURES.md) for what exists and the [r
 | --- | --- | --- |
 | Tamper detection for rules | Nothing | The witness reports a rule that was changed or removed outside Review |
 | Enforced retention periods | A deployment | Expired personal details are erased on schedule, and history still verifies |
-| License notices in the container | Nothing | The container carries the notice of every library inside it |
 
 ## Later
 

@@ -60,8 +60,14 @@ jobs:
           # It must refuse to start without a configuration, and hold nothing else.
           if run gc-review-server serve -config /missing.json; then exit 1; fi
           docker create --name inspect gc-review-server > /dev/null
-          docker export inspect | tar -t | grep -vE '/$|^(dev|etc|proc|sys)/|^\.dockerenv$' | tee contents.txt
-          test "$(cat contents.txt)" = gc-review-server
+          docker export inspect | tar -t | grep -vE '/$|^(dev|etc|proc|sys)/|^\.dockerenv$' | sort | tee contents.txt
+          printf '%s\n' gc-review-server licenses/MPL-2.0.txt licenses/NOTICES.txt licenses/ca-certificates.txt | sort | cmp - contents.txt
+          # The licenses of everything inside travel with it.
+          docker cp inspect:/licenses ./licenses
+          run gc-review-server licenses | cmp - licenses/NOTICES.txt
+          cmp licenses/NOTICES.txt cmd/gc-review-server/NOTICES.txt
+          grep -q '^Mozilla Public License Version 2.0$' licenses/MPL-2.0.txt
+          grep -q 'mozilla/certdata.txt' licenses/ca-certificates.txt
           docker cp inspect:/gc-review-server ./gc-review-server.bin
       - name: Check known vulnerabilities
         run: |

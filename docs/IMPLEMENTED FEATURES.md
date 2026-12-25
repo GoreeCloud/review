@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.11 |
+| Internal document revision | rev.12 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-25T00:59:04Z |
+| Last edited | 2026-12-25T01:38:09Z |
 | Status | Development candidate; nothing is released or deployed |
 
 Everything below is on `main` and tested with synthetic data only. See [planned features](PLANNED%20FEATURES.md) for the rest.
@@ -20,6 +20,7 @@ Everything below is on `main` and tested with synthetic data only. See [planned 
 | [Service API](API.md) | Every operation over HTTP with an OpenAPI contract, versioned rules, administrator controls and request limits | `review-engine` and `review-storage` workflows | Not deployed |
 | [Lists of changes](API.md#lists) | Each person sees the changes that need them, their other open changes and closed ones, with what blocks each | All three workflows, including random histories compared with the policy engine | IDs only, no titles; no notifications |
 | [Server program](SERVER.md) | Checked configuration, refusal of unsafe states, clean shutdown, operator commands and a minimal container | `review-server` workflow, with PostgreSQL 18.7 and Keycloak 26.8.4 | Not deployed or load tested |
+| [License notices](INTEGRATIONS.md#license-notices) | Both programs and the container carry the license of everything inside them; the build stops without one | All three workflows | Not legal advice; only the accepted licenses are recognized |
 
 ## Platforms
 

@@ -3,4 +3,6 @@
 !server
 !integrations
 !cmd
+!tools/notices
+!LICENSE
 **/*_test.go
