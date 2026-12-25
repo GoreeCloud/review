@@ -37,7 +37,7 @@ func tree(t *testing.T, name string, files map[string]string, dirs ...string) pa
 }
 
 func TestNoticesCoverEverythingLinked(t *testing.T) {
-	text, err := render("program", []part{
+	text, err := render([]part{
 		tree(t, "a.example/one v1.0.0", map[string]string{"LICENSE": mit, "copied/code/LICENSE.txt": bsd, "unused/LICENSE": "secret terms", "license.go": "package one", "PATENTS": "a patent grant"},
 			".", "copied/code/deep"),
 		tree(t, "b.example/two v2.0.0", map[string]string{"COPYING": strings.ReplaceAll(mit, "\n", " \r\n"), "NOTICE": "credit where due"}, "inner"),
@@ -46,7 +46,7 @@ func TestNoticesCoverEverythingLinked(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(text)
-	for _, want := range []string{"Software in program and its licenses", "- a.example/one v1.0.0: BSD-3-Clause, MIT\n", "- b.example/two v2.0.0: MIT\n",
+	for _, want := range []string{"Software in this program and its licenses", "- a.example/one v1.0.0: BSD-3-Clause, MIT\n", "- b.example/two v2.0.0: MIT\n",
 		"MIT\n- a.example/one v1.0.0, LICENSE\n- b.example/two v2.0.0, COPYING\n", "BSD-3-Clause\n- a.example/one v1.0.0, copied/code/LICENSE.txt\n", "a patent grant", "credit where due"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -70,7 +70,7 @@ func TestUnclearLicensesStopTheBuild(t *testing.T) {
 		"unknown in folder": {map[string]string{"LICENSE": mit, "inner/LICENSE": "GNU GENERAL PUBLIC LICENSE Version 3"}, "inner/LICENSE is not a license"},
 		"one more unknown":  {map[string]string{"LICENSE": mit, "LICENSE-COMMERCIAL": "Pay first."}, "LICENSE-COMMERCIAL is not a license"},
 	} {
-		if text, err := render("program", []part{tree(t, "x.example/lib v1.0.0", c.files, "inner")}); err == nil || !strings.Contains(err.Error(), c.want) || text != nil {
+		if text, err := render([]part{tree(t, "x.example/lib v1.0.0", c.files, "inner")}); err == nil || !strings.Contains(err.Error(), c.want) || text != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -94,7 +94,7 @@ func TestBoringSSLIsAcceptedOnlyWhileUnused(t *testing.T) {
 		"terms changed":     {"Go 1.0", "Now all of it is under other terms.", []string{folder}, false},
 		"in another module": {"x.example/lib v1", conditional, []string{folder}, false},
 	} {
-		text, err := render("program", []part{tree(t, c.part, map[string]string{"LICENSE": bsd, folder + "/LICENSE": c.text}, c.dirs...)})
+		text, err := render([]part{tree(t, c.part, map[string]string{"LICENSE": bsd, folder + "/LICENSE": c.text}, c.dirs...)})
 		if (err == nil) != c.accepted || strings.Contains(string(text), "Other terms") {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -109,7 +109,7 @@ func TestCheckNoticesAChange(t *testing.T) {
 	if err != nil || len(parts) != 2 || !strings.HasPrefix(parts[0].name, "Go 1.") || parts[1].name != "GoreeCloud Review" {
 		t.Fatalf("%+v %v", parts, err)
 	}
-	text, err := render("notices", parts)
+	text, err := render(parts)
 	if err != nil || !strings.Contains(string(text), "Apache-2.0\n- GoreeCloud Review, LICENSE\n") || !strings.Contains(string(text), "Google Inc.") && !strings.Contains(string(text), "Google LLC") {
 		t.Fatalf("%v\n%s", err, text)
 	}

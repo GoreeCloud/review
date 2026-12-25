@@ -55,7 +55,7 @@ func run(dir string, check bool) error {
 	if err != nil {
 		return err
 	}
-	text, err := render(filepath.Base(dir), parts)
+	text, err := render(parts)
 	if err != nil {
 		return err
 	}
@@ -241,11 +241,11 @@ func identify(text string) string {
 	return ""
 }
 
-func render(program string, parts []part) ([]byte, error) {
+func render(parts []part) ([]byte, error) {
 	grouped := map[string]*notice{}
 	var all []*notice
 	var b strings.Builder
-	fmt.Fprintf(&b, "Software in %s and its licenses\n\nMade by tools/notices from the exact versions below. Do not edit.\n\n", program)
+	b.WriteString("Software in this program and its licenses\n\nMade by tools/notices from the exact versions below. Do not edit.\n\n")
 	for _, p := range parts {
 		found, err := collect(p)
 		if err != nil {
