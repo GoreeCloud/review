@@ -93,7 +93,7 @@ func TestUsage(t *testing.T) {
 	}
 	for _, args := range [][]string{nil, {"unknown"}, {"serve"}, {"serve", "-config", "x", "extra"}, {"enroll", "-config", "x"}, {"erase", "-database-url-file", "x"},
 		{"erase", "-database-url-file", "x", "-actor", someActor}, {"erase", "-database-url-file", "x", "-again", "y", "-actor", someActor, "-confirm", someActor},
-		{"export", "-database-url-file", "x"}, {"migrate"}} {
+		{"export", "-database-url-file", "x"}, {"migrate"}, {"reindex"}, {"reindex", "-database-url-file", "x"}} {
 		if code, out := call(t, args...); code != 2 || !strings.Contains(out, "Usage:") {
 			t.Errorf("%v: %d %s", args, code, out)
 		}

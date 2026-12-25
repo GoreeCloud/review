@@ -27,3 +27,7 @@ GRANT UPDATE (display_name) ON goreecloud_review.actors TO goreecloud_review_ser
 -- adding one is an administrator.
 GRANT SELECT ON goreecloud_review.rules TO goreecloud_review_service;
 GRANT INSERT (repository, target, version, document, changed_by) ON goreecloud_review.rules TO goreecloud_review_service;
+-- The index of changes is derived from the history, so the service may rewrite
+-- it. It cannot remove an entry.
+GRANT SELECT, INSERT ON goreecloud_review.change_index TO goreecloud_review_service;
+GRANT UPDATE (version, target, open, updated_at, snapshot) ON goreecloud_review.change_index TO goreecloud_review_service;

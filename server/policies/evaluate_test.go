@@ -80,6 +80,8 @@ func TestEvaluate(t *testing.T) {
 		{"zero object", func(_ *Policy, s *Snapshot, _ time.Time) { s.Revision.Head = strings.Repeat("0", 40) }, "invalid_snapshot"},
 		{"short object", func(_ *Policy, s *Snapshot, _ time.Time) { s.Candidate = "abc" }, "invalid_snapshot"},
 		{"invalid target", func(_ *Policy, s *Snapshot, _ time.Time) { s.Revision.Target = "" }, "invalid_snapshot"},
+		{"no candidate", func(_ *Policy, s *Snapshot, _ time.Time) { s.Candidate = "" }, "merge_candidate_missing"},
+		{"no candidate, empty check", func(_ *Policy, s *Snapshot, _ time.Time) { s.Candidate, s.Checks[0].Candidate = "", "" }, "required_check_invalid:test"},
 		{"sha length mismatch", func(_ *Policy, s *Snapshot, _ time.Time) { s.Candidate = strings.Repeat("a", 64) }, "invalid_snapshot"},
 		{"policy scope", func(p *Policy, _ *Snapshot, _ time.Time) { p.Repository = "other" }, "policy_context_mismatch"},
 	}

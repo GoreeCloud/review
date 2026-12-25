@@ -18,6 +18,126 @@
   ],
   "paths": {
     "/v1/changes": {
+      "get": {
+        "operationId": "listChanges",
+        "summary": "List the changes you have a part in, newest activity first",
+        "description": "Every change you have a part in is in exactly one list: waiting for you, other open changes, or closed. Each entry comes from the verified history, so it is ready only if the full check says so. A change that is updated while you read moves to the top; start again to see it.",
+        "security": [
+          {
+            "identity": [
+              "review.change.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "list",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waiting",
+                "others",
+                "closed"
+              ],
+              "description": "Which list to read."
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The next value of the page before. Leave it out for the first page."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page. It can be short or empty even if more follows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The login is missing, invalid, expired or revoked.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No such list, or an unusable position.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A fault on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nothing is confirmed. Send the same request again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "openChange",
         "summary": "Open a change; the caller becomes its author",
@@ -2047,6 +2167,134 @@
             "type": "integer",
             "minimum": 0,
             "description": "Current approvals by people other than the author."
+          }
+        }
+      },
+      "ListedChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "change",
+          "target",
+          "updated_at",
+          "damaged",
+          "version",
+          "head",
+          "author",
+          "author_name",
+          "open",
+          "draft",
+          "conflicted",
+          "waiting_for_you",
+          "ready",
+          "blockers",
+          "human_approvals"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "description": "Repository ID. Use an opaque ID, not a person's name.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "change": {
+            "type": "string",
+            "description": "Change ID within the repository.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "target": {
+            "type": "string",
+            "description": "Full name of the target branch, such as refs/heads/main.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time of the latest event."
+          },
+          "damaged": {
+            "type": "boolean",
+            "description": "The stored history failed verification. Tell the operator. The fields after this one are then empty, except for the blocker."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of events."
+          },
+          "head": {
+            "type": "string",
+            "description": "Latest commit."
+          },
+          "author": {
+            "type": "string",
+            "description": "Who opened it."
+          },
+          "author_name": {
+            "type": "string",
+            "description": "Display name, empty if erased."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether it is open."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Whether it is a draft."
+          },
+          "conflicted": {
+            "type": "boolean",
+            "description": "Whether it conflicts."
+          },
+          "waiting_for_you": {
+            "type": "array",
+            "description": "What it needs from you. review: decide, or answer your own earlier request for changes. revise: as author, address an objection, a conflict or a failed check. check: report a result. observe: report the current revision or a merge candidate.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "review",
+                "revise",
+                "check",
+                "observe"
+              ]
+            }
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "Whether every requirement is met. This is advice, not permission to merge."
+          },
+          "blockers": {
+            "type": "array",
+            "description": "Stable codes for what is missing.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "human_approvals": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current approvals by people other than the author."
+          }
+        }
+      },
+      "ChangeList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changes",
+          "next"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "Newest activity first.",
+            "items": {
+              "$ref": "#/components/schemas/ListedChange"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "Send as after to continue. Empty at the end."
           }
         }
       },

@@ -57,6 +57,7 @@ type route struct {
 
 var routes = []route{
 	{"POST", "/v1/changes", (*server).open, openBody{}},
+	{"GET", "/v1/changes", (*server).list, nil},
 	{"GET", "/v1/change", (*server).view, nil},
 	{"POST", "/v1/decisions", (*server).decide, decisionBody{}},
 	{"POST", "/v1/checks", (*server).check, checkBody{}},
@@ -475,6 +476,65 @@ func (s *server) view(q *http.Request) (int, any, error) {
 	}
 	for _, e := range v.Snapshot.Checks {
 		out.Checks = append(out.Checks, checkReply{e.Name, e.Producer, e.Passed, e.ObservedAt})
+	}
+	return http.StatusOK, out, nil
+}
+
+type listedReply struct {
+	Repository string    `json:"repository"`
+	Change     string    `json:"change"`
+	Target     string    `json:"target"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	Damaged    bool      `json:"damaged"`
+	Version    uint64    `json:"version"`
+	Head       string    `json:"head"`
+	Author     string    `json:"author"`
+	AuthorName string    `json:"author_name"`
+	Open       bool      `json:"open"`
+	Draft      bool      `json:"draft"`
+	Conflicted bool      `json:"conflicted"`
+	Waiting    []string  `json:"waiting_for_you"`
+	Ready      bool      `json:"ready"`
+	Blockers   []string  `json:"blockers"`
+	Approvals  int       `json:"human_approvals"`
+}
+
+type listReply struct {
+	Changes []listedReply `json:"changes"`
+	Next    string        `json:"next"`
+}
+
+func (s *server) list(q *http.Request) (int, any, error) {
+	names := []string{"list"}
+	if q.URL.Query().Has("after") {
+		names = append(names, "after")
+	}
+	p, err := query(q, names...)
+	if err != nil {
+		return 0, nil, err
+	}
+	request := ingest.ListRequest{List: ingest.ListKind(p[0])}
+	if len(p) == 2 {
+		request.After = p[1]
+	}
+	page, err := s.Service.List(q.Context(), token(q), request)
+	if err != nil {
+		return 0, nil, err
+	}
+	out := listReply{Changes: []listedReply{}, Next: page.Next}
+	damaged := 0
+	for _, c := range page.Changes {
+		r := listedReply{Repository: c.Repository, Change: c.Change, Target: c.Target, UpdatedAt: c.UpdatedAt, Damaged: c.Damaged, Version: c.Version,
+			Head: c.Snapshot.Revision.Head, Author: c.Snapshot.Author, AuthorName: c.AuthorName, Open: c.Snapshot.Open, Draft: c.Snapshot.Draft,
+			Conflicted: c.Snapshot.Conflicted, Waiting: c.Waiting, Ready: c.Decision.Ready, Blockers: c.Decision.Reasons, Approvals: c.Decision.HumanApprovals}
+		if c.Damaged {
+			damaged++
+			r.Blockers = []string{"history_damaged"}
+		}
+		out.Changes = append(out.Changes, r)
+	}
+	if damaged > 0 {
+		s.Log.LogAttrs(q.Context(), slog.LevelError, "damaged histories in a list", slog.Int("count", damaged))
 	}
 	return http.StatusOK, out, nil
 }

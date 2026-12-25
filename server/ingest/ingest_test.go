@@ -1,10 +1,12 @@
 package ingest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -41,6 +43,35 @@ type memory struct {
 	histories map[Ref]*reviews.History
 	before    func()
 	appendErr error
+	// indexed overrides what the index says; a nil snapshot means unknown.
+	indexed map[Ref]*policies.Snapshot
+	damaged map[Ref]bool
+	loads   int
+}
+
+// List reads the true state of every history, ordered as the database does.
+func (m *memory) List(_ context.Context, targets []postgres.Target, open bool, after postgres.Position, limit int) ([]postgres.Indexed, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	order := func(a, b postgres.Position) int {
+		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(b.Repository, a.Repository), strings.Compare(b.Change, a.Change))
+	}
+	var out []postgres.Indexed
+	for ref, h := range m.histories {
+		_, s := h.Snapshot()
+		events := h.Events()
+		e := postgres.Indexed{Position: postgres.Position{UpdatedAt: events[len(events)-1].At, Repository: ref.Repository, Change: ref.Change},
+			Target: s.Revision.Target, Snapshot: &s}
+		if claimed, ok := m.indexed[ref]; ok {
+			e.Snapshot = claimed
+		}
+		if slices.Contains(targets, postgres.Target{Repository: ref.Repository, Name: e.Target}) && s.Open == open &&
+			(after == postgres.Position{} || order(after, e.Position) < 0) {
+			out = append(out, e)
+		}
+	}
+	slices.SortFunc(out, func(a, b postgres.Indexed) int { return order(a.Position, b.Position) })
+	return out[:min(limit, len(out))], nil
 }
 
 func (m *memory) FindActor(_ context.Context, issuer, subject string) (string, error) {
@@ -57,6 +88,10 @@ func (m *memory) Actor(_ context.Context, id string) (postgres.Actor, error) {
 func (m *memory) Load(_ context.Context, repository, change string, _ ...reviews.Checkpoint) (*reviews.History, reviews.Checkpoint, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.loads++
+	if m.damaged[Ref{repository, change}] {
+		return nil, reviews.Checkpoint{}, fmt.Errorf("%w: record 1", reviews.ErrIntegrity)
+	}
 	h := m.histories[Ref{repository, change}]
 	if h == nil {
 		return nil, reviews.Checkpoint{}, postgres.ErrNotFound
@@ -126,6 +161,16 @@ func (r ruleSet) PutRule(_ context.Context, rule Rule, expected uint64, _ string
 	rule.Policy.Version = expected + 1
 	r[key] = rule
 	return expected + 1, false, nil
+}
+
+func (r ruleSet) RulesInvolving(_ context.Context, id string) ([]Rule, error) {
+	var out []Rule
+	for _, rule := range r {
+		if rule.Involves(id) {
+			out = append(out, rule)
+		}
+	}
+	return out, nil
 }
 
 func (r ruleSet) Rule(_ context.Context, repository, target string) (Rule, error) {

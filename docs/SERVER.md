@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T18:07:15Z |
+| Last edited | 2026-12-25T00:59:04Z |
 | Status | Development candidate; not deployed or released |
 
 `gc-review-server` serves the [API](API.md) and gives its operator the tasks that are not available over the network. You need your own PostgreSQL 18 server and your own GoreeCloud Identity issuer.
@@ -12,7 +12,7 @@
 ## Set up
 
 1. **Build it.** `docker build -f cmd/gc-review-server/Containerfile -t gc-review-server .`, or `go build` in `cmd/gc-review-server`.
-2. **Prepare the database.** Put the schema owner's URL in a private file and run `gc-review-server migrate -database-url-file FILE`. Repeat this after every update. It also creates the service, witness and privacy roles.
+2. **Prepare the database.** Put the schema owner's URL in a private file and run `gc-review-server migrate -database-url-file FILE`. Repeat this after every update. It also creates the service, witness and privacy roles. Stop an older server first, and see [storage](STORAGE.md) for what else an update may need.
 3. **Create the logins.** Give each its own password and role, for example `CREATE ROLE review_app LOGIN PASSWORD '...' IN ROLE goreecloud_review_service`. Use a separate login with `goreecloud_review_privacy` for erasure, and one with `goreecloud_review_witness` for the [witness](WITNESS.md).
 4. **Register Review with Identity.** Use the generator in GoreeCloud/identity for the `review` service, its seven scopes and each client. The scopes need the founder's approval.
 5. **Write the configuration** below, with `administrators` empty.
@@ -55,6 +55,10 @@ Run it as an ordinary user. The container has no shell and only the program and 
 On `SIGTERM` it stops accepting requests and finishes those it has, for up to 25 seconds. Give it at least 30 seconds before force. Restart it after replacing a certificate or secret.
 
 Logs are JSON lines on standard error, without names, IDs, tokens or request content.
+
+## Check the stored histories
+
+`gc-review-server reindex -config FILE` verifies every history and corrects the index behind the lists. It ends with exit code 1 and names each history that fails. Do not delete anything then; compare it with the [witness](WITNESS.md).
 
 ## People
 

@@ -82,6 +82,7 @@ type Rule = rules.Rule
 type Rules interface {
 	Rule(ctx context.Context, repository, target string) (Rule, error)
 	PutRule(ctx context.Context, rule Rule, expected uint64, by string) (version uint64, already bool, err error)
+	RulesInvolving(ctx context.Context, actor string) ([]Rule, error)
 }
 
 // Store is implemented by *postgres.Store.
@@ -90,6 +91,7 @@ type Store interface {
 	Actor(ctx context.Context, id string) (postgres.Actor, error)
 	Load(ctx context.Context, repository, change string, anchors ...reviews.Checkpoint) (*reviews.History, reviews.Checkpoint, error)
 	Append(ctx context.Context, e reviews.Event) (postgres.Result, error)
+	List(ctx context.Context, targets []postgres.Target, open bool, after postgres.Position, limit int) ([]postgres.Indexed, error)
 }
 
 // Service applies the rules. All fields but Administrators are required.
