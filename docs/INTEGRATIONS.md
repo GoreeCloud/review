@@ -37,7 +37,7 @@ Exact versions and checksums are in each `go.mod` and `go.sum`.
 
 ## License notices
 
-Each program carries the notices of everything linked into it. Print them with `gc-review-server licenses` or `gc-review-witness licenses`. The container also holds them in `/licenses`, with those of its certificate authority list.
+Each program carries the notices of everything linked into it. Print them with `gc-review-server licenses` or `gc-review-witness licenses`. The container also holds them in `/licenses`, with those of its certificate authority list. That list is under MPL-2.0. Debian's notice for it also describes packaging scripts under the GPL, which the container does not contain.
 
 After changing a library or Go itself, run `go run ./tools/notices cmd/gc-review-server` and `go run ./tools/notices tools/witness` from the repository root. Tests and the container build fail if a notice is missing or out of date.
 
