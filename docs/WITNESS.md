@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T18:07:15Z |
+| Last edited | 2026-12-25T00:59:04Z |
 | Status | Development candidate; not deployed |
 
 A database administrator can rewrite review history so that it still looks valid. `gc-review-witness` makes that visible. It runs on another machine, reads the review database with a read-only login, and keeps the newest checkpoint of every history in its own append-only log. Each run proves that today's history still contains what was recorded before.
@@ -23,6 +23,7 @@ A history that fails keeps its old checkpoint and fails on every later run until
 - **Protect events before it has seen them.** Changes made and hidden between two runs leave no trace. Run it often.
 - **Judge the first run.** The first checkpoint is accepted as true.
 - **Survive an attacker who controls both machines.** Use a different administrator login, and never let the database host write to the witness.
+- **Watch the index behind the lists.** It holds nothing that history does not. Run `gc-review-server reindex` to compare the two.
 - **Tell who made a change, or repair one.** Keep the evidence and restore from a backup that passes `verify`.
 
 ## Set up

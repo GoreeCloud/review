@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T18:07:15Z |
+| Last edited | 2026-12-25T00:59:04Z |
 | Status | Development candidate; no deployed service or real issuer |
 
 Package `server/ingest` is the only intended way to add events for someone else. The author, reviewer or check producer is always the verified caller. A request can say what was decided, never who decided it.
@@ -19,7 +19,7 @@ The server's own rule for each repository and target branch decides. Being signe
 | Report commits, status or a merge candidate | `review.change.observe` | A listed observer service |
 | Record a check result | `review.check.write` | The one service that the policy trusts for that check |
 | Record a decision | `review.decision.write` | A listed reviewer |
-| Read a change | `review.change.read` | Anyone with a part in it, or a listed reader |
+| Read or list changes | `review.change.read` | Anyone with a part in them, or a listed reader |
 | Read or replace a rule | `review.rule.read`, `review.rule.write` | An administrator from the operator's configuration |
 
 A human decision also needs a person's login from a client that only people operate. An agent using someone's login through another client is refused. An agent listed as a reviewer is always recorded as an agent and never satisfies the human requirement.

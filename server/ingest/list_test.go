@@ -239,6 +239,47 @@ func TestWrongIndexCannotMislead(t *testing.T) {
 	}
 }
 
+// A change that waits behind many that do not must still be found, across pages
+// that hold nothing.
+func TestListReachesChangesBehindManyOthers(t *testing.T) {
+	w := newWorld()
+	for i := range 2*maxScan + 1 {
+		h := w.add(t, Ref{ref.Repository, fmt.Sprintf("draft-%d", i)}, target, start)
+		w.apply(t, h, reviews.StatusChanged, draft)
+	}
+	w.add(t, ref, target, start.Add(-time.Hour))
+	first, err := w.List(t.Context(), reviewer, ListRequest{List: ListWaiting})
+	if err != nil || len(first.Changes) != 0 || first.Next == "" {
+		t.Fatalf("%+v %v", first, err)
+	}
+	if got := w.all(t, reviewer, ListWaiting); len(got) != 1 || got[0].Ref != ref {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// justClosed returns closed changes as open ones, like an index read a moment
+// before they closed.
+type justClosed struct{ *memory }
+
+func (m justClosed) List(ctx context.Context, targets []postgres.Target, open bool, after postgres.Position, limit int) ([]postgres.Indexed, error) {
+	list, err := m.memory.List(ctx, targets, false, after, limit)
+	for i := range list {
+		list[i].Snapshot = nil
+	}
+	return list, err
+}
+
+func TestChangeThatJustClosedIsNotListedAsOpen(t *testing.T) {
+	w := newWorld()
+	w.apply(t, w.add(t, ref, target, start), reviews.StatusChanged, closeIt)
+	w.Service.Store = justClosed{w.store}
+	for _, kind := range []ListKind{ListWaiting, ListOthers} {
+		if got := w.all(t, reviewer, kind); len(got) != 0 {
+			t.Fatalf("%s: %+v", kind, got)
+		}
+	}
+}
+
 // movedTarget claims that a change belongs to a branch the caller may see.
 type movedTarget struct{ *memory }
 

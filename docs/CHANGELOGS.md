@@ -2,15 +2,18 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-24T19:59:00Z |
+| Last edited | 2026-12-25T00:59:04Z |
 | Status | Development candidate; no version has been released |
 
 ## Unreleased
 
 ### 2026-12-24
 
+- **Added:** lists of changes for each person, `GET /v1/changes`, and the `reindex` command.
+- **Changed:** a change without a merge candidate reports `merge_candidate_missing` and its other blockers, instead of only `invalid_snapshot`.
+- **Upgrade note:** migration 0004 adds the index behind the lists. Stop older server programs before migrating, then run `reindex` once.
 - **Added:** the server program, its container and operator commands ([#7](https://github.com/GoreeCloud/review/pull/7)).
 - **Changed:** Review uses the login check that GoreeCloud Identity owns.
 - **Changed:** the documents in `docs/` use GoreeCloud's required names. `FEATURES.md` became `IMPLEMENTED FEATURES.md` and `PLANNED FEATURES.md`, and `OBJECTIVES.md` became `COMPETITIVE-OBJECTIVES.md`.

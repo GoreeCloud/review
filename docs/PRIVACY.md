@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 (document edition) |
-| Last edited | 2026-12-22T18:07:15Z |
+| Last edited | 2026-12-25T00:59:04Z |
 | Status | Development candidate; retention periods approved, not enforced |
 
 Review history can never be edited, so it must not contain personal details. Events name people and agents only by a random actor ID. Names and account details live in one separate table, where they can be erased without breaking the history.
@@ -15,6 +15,7 @@ Review history can never be edited, so it must not contain personal details. Eve
 | --- | --- | --- |
 | Random actor ID, decisions, times, commit IDs | Permanent history and the witness log (no actor IDs in the log) | No |
 | Random actor IDs in rules, and who changed a rule | Permanent rule versions | No |
+| A copy of each change's current state, with random actor IDs | The index behind the lists; rebuilt from history | No |
 | Account issuer, account subject, display name | `goreecloud_review.actors` | Yes |
 
 The store refuses an event whose author, reviewer or check producer is not a registered actor ID, so a name or email address in those fields cannot enter history.
