@@ -504,12 +504,38 @@ func TestReviewWithRealIdentityEngine(t *testing.T) {
 	if v := r.want(200, "", "GET", view, e.personToken("author", "review-app", "review.change.read"), nil); v["ready"] != false {
 		t.Fatalf("ready without the human: %v", v)
 	}
+	// The change waits for the human, and for nobody else.
+	turn := func(name, list string, want ...any) {
+		t.Helper()
+		out := r.want(200, "", "GET", "/v1/changes?list="+list, e.personToken(name, "review-app", "review.change.read"), nil)
+		changes := out["changes"].([]any)
+		if len(changes) != len(want) || out["next"] != "" {
+			t.Fatalf("%s, %s: %v", name, list, out)
+		}
+		for i, w := range want {
+			c := changes[i].(m)
+			if c["change"] != "change-1" || c["ready"] != w || c["author_name"] != "Synthetic author" {
+				t.Fatalf("%s, %s: %v", name, list, c)
+			}
+		}
+	}
+	turn("human", "waiting", false)
+	turn("human", "others")
+	turn("author", "waiting")
+	turn("author", "others", false)
+	turn("admin", "others") // manages rules, but has no part in this change
+	r.want(403, "forbidden", "GET", "/v1/changes?list=waiting", e.personToken("stranger", "review-app", "review.change.read"), nil)
 	approval := session["access_token"].(string)
 	r.want(201, "", "POST", "/v1/decisions", approval, decision)
 	r.want(200, "", "POST", "/v1/decisions", approval, decision)
 	if v := r.want(200, "", "GET", view, e.personToken("author", "review-app", "review.change.read"), nil); v["ready"] != true ||
 		v["reviews"].([]any)[0].(m)["name"] != "Synthetic human" {
 		t.Fatalf("%v", v)
+	}
+	turn("human", "waiting")
+	turn("human", "others", true)
+	if code, out := call(t, "reindex", "-config", file(t, c)); code != 0 || !strings.Contains(out, "1 histories checked, 0 index entries corrected.") {
+		t.Fatalf("reindex: %d %s", code, out)
 	}
 	// Signing out ends the login at once, although the token has not expired.
 	e.form(e.issuer()+"/protocol/openid-connect/logout", url.Values{"client_id": {"review-app"}, "refresh_token": {session["refresh_token"].(string)}})

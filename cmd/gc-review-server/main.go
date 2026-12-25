@@ -27,6 +27,7 @@ const usage = `Usage:
   gc-review-server check   -config FILE
   gc-review-server enroll  -config FILE -subject ID -name NAME
   gc-review-server migrate -database-url-file FILE
+  gc-review-server reindex -config FILE
   gc-review-server export  -database-url-file FILE -actor ID
   gc-review-server erase   -database-url-file FILE -actor ID -confirm ID
   gc-review-server erase   -database-url-file FILE -again LIST
@@ -36,6 +37,7 @@ serve    runs the server
 check    checks the configuration, database and issuer, then stops
 enroll   registers a person or service and prints their actor ID
 migrate  updates the database and its roles; needs the schema owner's login
+reindex  verifies every history and corrects the index behind the lists of changes
 export   prints everything stored about one actor
 erase    permanently removes one actor's details; needs the privacy login.
          -again repeats earlier erasures from a saved list after a restore
@@ -72,7 +74,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		required = append(required, names...)
 	}
 	switch args[0] {
-	case "serve", "check":
+	case "serve", "check", "reindex":
 		need("config")
 	case "enroll":
 		need("config", "subject", "name")
@@ -132,6 +134,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		} else {
 			err = erase(ctx, value("database-url-file"), value("actor"), stdout)
 		}
+	case "reindex":
+		err = reindex(ctx, value("config"), stdout)
 	case "migrate":
 		err = migrate(ctx, value("database-url-file"), stdout)
 	case "export":
@@ -192,6 +196,30 @@ func enroll(ctx context.Context, path, subject, name string, out io.Writer) erro
 		return err
 	}
 	fmt.Fprintln(out, id)
+	return nil
+}
+
+func reindex(ctx context.Context, path string, out io.Writer) error {
+	c, err := loadConfig(path)
+	if err != nil {
+		return err
+	}
+	s, done, err := open(ctx, c.DatabaseURLFile, "reindex", false)
+	if err != nil {
+		return err
+	}
+	defer done()
+	r, err := s.Reindex(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%d histories checked, %d index entries corrected.\n", r.Checked, r.Corrected)
+	for _, k := range r.Damaged {
+		fmt.Fprintf(out, "Damaged: %s %s\n", k.Repository, k.Change)
+	}
+	if len(r.Damaged) > 0 {
+		return fmt.Errorf("%d histories failed verification; do not delete anything, and compare them with the witness", len(r.Damaged))
+	}
 	return nil
 }
 

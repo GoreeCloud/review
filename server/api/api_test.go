@@ -44,6 +44,7 @@ type fake struct {
 	version  uint64
 	loginErr error
 	storeErr error
+	damaged  bool
 	block    chan struct{}
 	waiting  atomic.Int32
 	deadline time.Time
@@ -84,6 +85,9 @@ func (f *fake) Load(context.Context, string, string, ...reviews.Checkpoint) (*re
 	if f.history == nil {
 		return nil, reviews.Checkpoint{}, postgres.ErrNotFound
 	}
+	if f.damaged {
+		return nil, reviews.Checkpoint{}, fmt.Errorf("%w: record 1", reviews.ErrIntegrity)
+	}
 	h, err := reviews.Replay(f.history.Events())
 	return h, reviews.Checkpoint{}, err
 }
@@ -114,6 +118,27 @@ func (f *fake) Rule(_ context.Context, repository, target string) (ingest.Rule, 
 	r := f.rule
 	r.Policy.Version = f.version
 	return r, nil
+}
+
+func (f *fake) RulesInvolving(_ context.Context, id string) ([]ingest.Rule, error) {
+	r, err := f.Rule(context.Background(), "repo", "refs/heads/main")
+	if err != nil || !r.Involves(id) {
+		return nil, nil
+	}
+	return []ingest.Rule{r}, nil
+}
+
+func (f *fake) List(_ context.Context, targets []postgres.Target, open bool, after postgres.Position, _ int) ([]postgres.Indexed, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(targets) == 0 || f.history == nil || after != (postgres.Position{}) {
+		return nil, nil
+	}
+	_, s := f.history.Snapshot()
+	if s.Open != open {
+		return nil, nil
+	}
+	return []postgres.Indexed{{Position: postgres.Position{UpdatedAt: time.Now(), Repository: "repo", Change: "c1"}, Target: "refs/heads/main", Snapshot: &s}}, nil
 }
 
 func (f *fake) PutRule(_ context.Context, rule ingest.Rule, expected uint64, _ string) (uint64, bool, error) {
@@ -252,6 +277,60 @@ func TestWholeReviewOverHTTP(t *testing.T) {
 	want(t, w.do("POST", "/v1/decisions", reviewer, with(decision, m{"event_id": id(7)})), 409, "stale")
 	if strings.Contains(w.do("GET", viewPath, author, nil).Body.String(), `"reviews":null`) {
 		t.Fatal("empty lists must not be null")
+	}
+}
+
+func TestLists(t *testing.T) {
+	w := newWorld(t)
+	w.start(t)
+	list := func(token, query string) listReply {
+		t.Helper()
+		r := w.do("GET", "/v1/changes?"+query, token, nil)
+		want(t, r, 200, "")
+		for _, null := range []string{`"changes":null`, `"waiting_for_you":null`, `"blockers":null`} {
+			if strings.Contains(r.Body.String(), null) {
+				t.Fatalf("empty lists must not be null: %s", r.Body)
+			}
+		}
+		var out listReply
+		if err := json.Unmarshal(r.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	got := list(reviewer, "list=waiting")
+	if len(got.Changes) != 1 || got.Next != "" {
+		t.Fatalf("%+v", got)
+	}
+	c := got.Changes[0]
+	if c.Repository != "repo" || c.Change != "c1" || c.Target != "refs/heads/main" || c.Head != head || c.Version != 1 || !c.Open || c.Draft || c.Ready || c.Damaged ||
+		c.Author != actor("author") || c.AuthorName != "Name of "+actor("author") || !slices.Equal(c.Waiting, []string{"review"}) || c.UpdatedAt.IsZero() ||
+		!slices.Equal(c.Blockers, []string{"insufficient_independent_humans", "merge_candidate_missing", "required_check_missing:tests"}) {
+		t.Fatalf("%+v", c)
+	}
+	for _, empty := range []string{"list=others", "list=closed"} {
+		if got := list(reviewer, empty); len(got.Changes) != 0 {
+			t.Fatalf("%s: %+v", empty, got)
+		}
+	}
+	if got := list(author, "list=others"); len(got.Changes) != 1 || len(got.Changes[0].Waiting) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if got := list("nobody app person", "list=others"); len(got.Changes) != 0 {
+		t.Fatalf("shown to someone with no part: %+v", got)
+	}
+	for query, code := range map[string]string{"": "malformed", "list=": "malformed", "list=waiting&list=others": "malformed", "list=waiting&after=": "malformed",
+		"list=waiting&limit=5": "malformed", "list=all": "invalid", "list=waiting&after=x": "invalid"} {
+		want(t, w.do("GET", "/v1/changes?"+query, reviewer, nil), map[string]int{"malformed": 400, "invalid": 422}[code], code)
+	}
+	w.log.Reset()
+	w.damaged = true
+	got = list(reviewer, "list=waiting")
+	if len(got.Changes) != 1 || !got.Changes[0].Damaged || got.Changes[0].Ready || !slices.Equal(got.Changes[0].Blockers, []string{"history_damaged"}) {
+		t.Fatalf("%+v", got)
+	}
+	if !strings.Contains(w.log.String(), `"level":"ERROR","msg":"damaged histories in a list","count":1`) || strings.Contains(w.log.String(), "repo") {
+		t.Fatalf("log: %s", w.log)
 	}
 }
 
@@ -546,7 +625,7 @@ func TestContractMatchesCode(t *testing.T) {
 			t.Errorf("%s: contract %v, code %v", name, properties, names)
 		}
 	}
-	replies := map[string]any{"/v1/change GET": changeReply{}, "/v1/rule GET": ruleReply{}, "/v1/rule PUT": versionReply{}}
+	replies := map[string]any{"/v1/change GET": changeReply{}, "/v1/changes GET": listReply{}, "/v1/rule GET": ruleReply{}, "/v1/rule PUT": versionReply{}}
 	operations := 0
 	for path, methods := range doc.Paths {
 		operations += len(methods)
@@ -577,6 +656,7 @@ func TestContractMatchesCode(t *testing.T) {
 		}
 		same(op.Responses["200"].Content["application/json"].Schema.Ref, reply)
 	}
+	same("ListedChange", listedReply{})
 	same("Review", reviewReply{})
 	same("CheckResult", checkReply{})
 	same("Problem", problem{})

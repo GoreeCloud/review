@@ -83,9 +83,10 @@ func (s *Store) Append(ctx context.Context, e reviews.Event) (Result, error) {
 	}
 
 	var record reviews.Record
+	var history *reviews.History
 	created := false
 	if e.Kind == reviews.Created && e.ExpectedVersion == 0 {
-		if _, err := reviews.New(e); err != nil {
+		if history, err = reviews.New(e); err != nil {
 			return Result{}, err
 		}
 		if record, err = reviews.Seal(reviews.Digest{}, e); err != nil {
@@ -104,7 +105,7 @@ func (s *Store) Append(ctx context.Context, e reviews.Event) (Result, error) {
 		created = n == 1
 	}
 	if !created {
-		history, records, head, err := read(ctx, tx, repository, change, true)
+		stored, records, head, err := read(ctx, tx, repository, change, true)
 		if err != nil {
 			return Result{}, err
 		}
@@ -112,9 +113,10 @@ func (s *Store) Append(ctx context.Context, e reviews.Event) (Result, error) {
 			head.Version, head.Digest = v+1, records[v].Digest
 			return Result{Head: head, AlreadyRecorded: true}, nil
 		}
-		if err := history.Append(e); err != nil {
+		if err := stored.Append(e); err != nil {
 			return Result{}, err
 		}
+		history = stored
 		if record, err = reviews.Seal(head.Digest, e); err != nil {
 			return Result{}, err
 		}
@@ -140,6 +142,9 @@ func (s *Store) Append(ctx context.Context, e reviews.Event) (Result, error) {
 			WHERE repository = $1 AND change = $2`, repository, change, int64(record.Sequence), record.Digest[:]); err != nil {
 			return Result{}, fmt.Errorf("advance history: %w", err)
 		}
+	}
+	if _, err := writeIndex(ctx, tx, history); err != nil {
+		return Result{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Result{}, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)

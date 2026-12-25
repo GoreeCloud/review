@@ -41,6 +41,7 @@ func (s *Store) CheckServiceLogin(ctx context.Context) error {
 		has_table_privilege('goreecloud_review.rules', 'UPDATE, DELETE, TRUNCATE') OR
 		has_table_privilege('goreecloud_review.changes', 'DELETE, TRUNCATE') OR
 		has_table_privilege('goreecloud_review.actors', 'DELETE, TRUNCATE') OR
+		has_table_privilege('goreecloud_review.change_index', 'DELETE, TRUNCATE') OR
 		has_column_privilege('goreecloud_review.actors', 'subject', 'UPDATE') OR
 		has_table_privilege('goreecloud_review.schema_migrations', 'INSERT, UPDATE, DELETE, TRUNCATE') OR
 		has_schema_privilege('goreecloud_review', 'CREATE')`).Scan(&excessive)

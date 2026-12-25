@@ -136,6 +136,27 @@ func validPolicy(p Policy) bool {
 	return true
 }
 
+// Objects reports whether a review blocks the change. A human request for
+// changes blocks until that reviewer supersedes or revokes it, across new
+// revisions and after approval evidence expires. Otherwise an author could
+// discard an objection by pushing any commit.
+func Objects(p Policy, s Snapshot, r Review) bool {
+	return r.State == ChangesRequested && p.Reviewers[r.Actor] == Human && sameChange(r.Revision, s.Revision)
+}
+
+// Approves reports whether a review counts toward the required humans now.
+func Approves(p Policy, s Snapshot, r Review, now time.Time) bool {
+	return r.State == Approved && p.Reviewers[r.Actor] == Human && r.Actor != s.Author && r.Revision == s.Revision &&
+		fresh(r.ObservedAt, now, p.MaxEvidenceAge)
+}
+
+// Proves reports whether a check satisfies its requirement now.
+func Proves(p Policy, s Snapshot, c Check, now time.Time) bool {
+	producer, required := p.RequiredChecks[c.Name]
+	return required && c.Passed && c.Producer == producer && c.Revision == s.Revision && s.Candidate != "" && c.Candidate == s.Candidate &&
+		fresh(c.ObservedAt, now, p.MaxEvidenceAge)
+}
+
 // Evaluate never performs I/O. The caller must supply a fresh, complete,
 // server-owned snapshot and a trusted clock. Provider enforcement, authorization,
 // and atomic compare-and-set must be implemented separately before any live write.
@@ -155,8 +176,8 @@ func Evaluate(p Policy, s Snapshot, now time.Time) Decision {
 		return finish(0)
 	}
 	r := s.Revision
-	if !validRevision(r) || !validID(s.Author) || !validObject(s.Candidate) ||
-		len(s.Candidate) != len(r.Head) || len(s.Reviews) > 1000 || len(s.Checks) > 1000 {
+	if !validRevision(r) || !validID(s.Author) || len(s.Reviews) > 1000 || len(s.Checks) > 1000 ||
+		s.Candidate != "" && (!validObject(s.Candidate) || len(s.Candidate) != len(r.Head)) {
 		deny("invalid_snapshot")
 		return finish(0)
 	}
@@ -170,10 +191,14 @@ func Evaluate(p Policy, s Snapshot, now time.Time) Decision {
 	if s.Conflicted {
 		deny("change_conflicted")
 	}
+	// Normal for a new or changed revision until an observer reports one.
+	if s.Candidate == "" {
+		deny("merge_candidate_missing")
+	}
 	seen := map[string]bool{}
 	humans := 0
 	for _, review := range s.Reviews {
-		kind, known := p.Reviewers[review.Actor]
+		_, known := p.Reviewers[review.Actor]
 		// A review carried from an earlier revision by someone the current policy
 		// no longer lists has no authority. Roster edits change the policy version,
 		// so every such review is necessarily bound to an older revision.
@@ -195,17 +220,10 @@ func Evaluate(p Policy, s Snapshot, now time.Time) Decision {
 			deny("invalid_review_evidence")
 			continue
 		}
-		// A human request for changes blocks until that reviewer supersedes or
-		// revokes it, across new revisions and after approval evidence expires.
-		// Otherwise an author could discard an objection by pushing any commit.
-		if review.State == ChangesRequested && kind == Human && sameChange(review.Revision, r) {
+		if Objects(p, s, review) {
 			deny("changes_requested")
 		}
-		if review.Revision != r {
-			continue
-		}
-		if review.State == Approved && kind == Human && review.Actor != s.Author &&
-			fresh(review.ObservedAt, now, p.MaxEvidenceAge) {
+		if Approves(p, s, review, now) {
 			humans++
 		}
 	}
@@ -214,14 +232,13 @@ func Evaluate(p Policy, s Snapshot, now time.Time) Decision {
 	}
 	seenChecks := map[string]bool{}
 	for _, check := range s.Checks {
-		producer, required := p.RequiredChecks[check.Name]
+		_, required := p.RequiredChecks[check.Name]
 		if !required || seenChecks[check.Name] {
 			deny("ambiguous_or_unknown_check")
 			continue
 		}
 		seenChecks[check.Name] = true
-		if producer != check.Producer || check.Revision != r || check.Candidate != s.Candidate ||
-			!check.Passed || !fresh(check.ObservedAt, now, p.MaxEvidenceAge) {
+		if !Proves(p, s, check, now) {
 			deny("required_check_invalid:" + check.Name)
 		}
 	}

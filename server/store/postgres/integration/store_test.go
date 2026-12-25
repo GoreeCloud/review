@@ -140,6 +140,7 @@ func next(h *reviews.History, id string, k reviews.Kind) reviews.Event {
 		e.EvidenceEpoch, e.Actor, e.ReviewState = reviewEpoch, humanID, policies.Approved
 	case reviews.CandidateChanged:
 		e.Candidate = strings.Repeat("c", 40)
+	case reviews.StatusChanged: // closes it
 	case reviews.CheckRecorded:
 		e.EvidenceEpoch, e.CheckName, e.Producer, e.Candidate, e.Passed = checkEpoch, "ci", ciID, s.Candidate, true
 	}
@@ -699,6 +700,10 @@ func TestFullHistory(t *testing.T) {
 		records, ids = append(records, head), append(ids, e.ID)
 	}
 	if _, err := tx.ExecContext(t.Context(), `INSERT INTO goreecloud_review.changes VALUES ($1, $2, $3, $4)`, repo, change, stored, head.Digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(t.Context(), `INSERT INTO goreecloud_review.change_index (repository, change, version, target, open, updated_at)
+		VALUES ($1, $2, $3, 'refs/heads/main', true, $4)`, repo, change, stored, now); err != nil {
 		t.Fatal(err)
 	}
 	for i, r := range records {
