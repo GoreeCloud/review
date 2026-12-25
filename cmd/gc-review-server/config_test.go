@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,13 +88,28 @@ func call(t *testing.T, args ...string) (int, string) {
 	return code, out.String()
 }
 
+// Fails when a library is added or updated without its license notice.
+func TestLicenseNoticesAreComplete(t *testing.T) {
+	c := exec.CommandContext(t.Context(), "go", "run", "./tools/notices", "-check", "cmd/gc-review-server")
+	c.Dir = "../.."
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	code, out := call(t, "licenses")
+	for _, name := range []string{"Go 1.", "GoreeCloud Review", "github.com/GoreeCloud/identity/integrations/oidc/accesstoken ", "github.com/go-jose/go-jose/v4 ", "github.com/jackc/pgx/v5 "} {
+		if code != 0 || !strings.Contains(out, "- "+name) {
+			t.Errorf("licenses: %d, without %s", code, name)
+		}
+	}
+}
+
 func TestUsage(t *testing.T) {
 	if code, out := call(t, "help"); code != 0 || !strings.Contains(out, "Usage:") {
 		t.Fatal(code, out)
 	}
 	for _, args := range [][]string{nil, {"unknown"}, {"serve"}, {"serve", "-config", "x", "extra"}, {"enroll", "-config", "x"}, {"erase", "-database-url-file", "x"},
 		{"erase", "-database-url-file", "x", "-actor", someActor}, {"erase", "-database-url-file", "x", "-again", "y", "-actor", someActor, "-confirm", someActor},
-		{"export", "-database-url-file", "x"}, {"migrate"}, {"reindex"}, {"reindex", "-database-url-file", "x"}} {
+		{"export", "-database-url-file", "x"}, {"migrate"}, {"reindex"}, {"licenses", "extra"}, {"reindex", "-database-url-file", "x"}} {
 		if code, out := call(t, args...); code != 2 || !strings.Contains(out, "Usage:") {
 			t.Errorf("%v: %d %s", args, code, out)
 		}

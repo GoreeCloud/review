@@ -53,9 +53,21 @@ func write(t *testing.T, content string, mode os.FileMode) string {
 	return path
 }
 
+// Fails when a library is added or updated without its license notice.
+func TestLicenseNoticesAreComplete(t *testing.T) {
+	c := exec.CommandContext(t.Context(), "go", "run", "./tools/notices", "-check", "tools/witness")
+	c.Dir = "../.."
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, name := range []string{"Go 1.", "GoreeCloud Review", "github.com/jackc/pgx/v5 "} {
+		expect(t, exitProtected, "- "+name, "licenses")
+	}
+}
+
 func TestUsage(t *testing.T) {
 	expect(t, exitProtected, "Usage:", "help")
-	for _, args := range [][]string{nil, {"unknown"}, {"init"}, {"run", "-log", "x"}, {"verify", "-database-url-file", "x"},
+	for _, args := range [][]string{nil, {"unknown"}, {"init"}, {"licenses", "extra"}, {"run", "-log", "x"}, {"verify", "-database-url-file", "x"},
 		{"init", "-log", "x", "extra"}, {"init", "-log", "x", "-max-age", "1h"}, {"status", "-log", "x", "-max-age", "0s"},
 		{"run", "-log", "x", "-database-url-file", "x", "-timeout", "-1s"}} {
 		expect(t, exitUsage, "Usage:", args...)

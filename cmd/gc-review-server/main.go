@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +23,11 @@ import (
 	"github.com/GoreeCloud/review/server/store/postgres/connect"
 )
 
+// notices is made by tools/notices.
+//
+//go:embed NOTICES.txt
+var notices string
+
 const usage = `Usage:
   gc-review-server serve   -config FILE
   gc-review-server check   -config FILE
@@ -32,6 +38,7 @@ const usage = `Usage:
   gc-review-server erase   -database-url-file FILE -actor ID -confirm ID
   gc-review-server erase   -database-url-file FILE -again LIST
   gc-review-server erased  -database-url-file FILE
+  gc-review-server licenses
 
 serve    runs the server
 check    checks the configuration, database and issuer, then stops
@@ -42,6 +49,7 @@ export   prints everything stored about one actor
 erase    permanently removes one actor's details; needs the privacy login.
          -again repeats earlier erasures from a saved list after a restore
 erased   lists erased actors; save this list outside the database
+licenses prints the licenses of the software in this program
 
 Exit codes: 0 done, 1 failed, 2 wrong usage
 `
@@ -85,6 +93,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "erase":
 		need("database-url-file")
 		accept("actor", "confirm", "again")
+	case "licenses":
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -106,6 +115,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	var err error
 	switch args[0] {
+	case "licenses":
+		_, err = io.WriteString(stdout, notices)
 	case "serve", "check":
 		var c config
 		if c, err = loadConfig(value("config")); err != nil {
