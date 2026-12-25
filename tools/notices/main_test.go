@@ -81,6 +81,26 @@ func TestUnclearLicensesStopTheBuild(t *testing.T) {
 	}
 }
 
+func TestBoringSSLIsAcceptedOnlyWhileUnused(t *testing.T) {
+	const folder = "src/crypto/internal/boring"
+	conditional := "The code in this directory\nare covered by the usual Go license.\n\nWhen building with GOEXPERIMENT=boringcrypto, the following applies.\n\nOther terms.\n"
+	for name, c := range map[string]struct {
+		part, text string
+		dirs       []string
+		accepted   bool
+	}{
+		"unused":            {"Go 1.0", conditional, []string{folder}, true},
+		"linked":            {"Go 1.0", conditional, []string{folder, folder + "/syso"}, false},
+		"terms changed":     {"Go 1.0", "Now all of it is under other terms.", []string{folder}, false},
+		"in another module": {"x.example/lib v1", conditional, []string{folder}, false},
+	} {
+		text, err := render("program", []part{tree(t, c.part, map[string]string{"LICENSE": bsd, folder + "/LICENSE": c.text}, c.dirs...)})
+		if (err == nil) != c.accepted || strings.Contains(string(text), "Other terms") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestCheckNoticesAChange(t *testing.T) {
 	t.Chdir("../..")
 	// This tool itself uses only Go, so it can be checked without a download.

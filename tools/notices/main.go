@@ -82,7 +82,7 @@ func command(dir string, args ...string) ([]byte, error) {
 	c := exec.Command("go", args...)
 	c.Dir = dir
 	// The released program is built like this, wherever the check runs.
-	c.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=-mod=readonly")
+	c.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOEXPERIMENT=", "GOFLAGS=-mod=readonly")
 	c.Stderr = os.Stderr
 	out, err := c.Output()
 	if err != nil {
@@ -182,6 +182,9 @@ func collect(p part) ([]notice, error) {
 					where := path.Join(relative, e.Name())
 					n := notice{text: clean(string(raw)), kind: "additional notice", names: []string{p.name + ", " + where}}
 					if isLicense {
+						if unusedBoringSSL(p, where, n.text) {
+							continue
+						}
 						if n.kind = identify(n.text); n.kind == "" {
 							return nil, fmt.Errorf("%s: %s is not a license this tool knows; check its terms before using the library", p.name, where)
 						}
@@ -199,6 +202,17 @@ func collect(p part) ([]notice, error) {
 		return nil, fmt.Errorf("%s has no license", p.name)
 	}
 	return out, nil
+}
+
+// unusedBoringSSL recognizes the one license in Go's own source that depends on
+// how Go is used. It says that Go's license covers that folder, and that the
+// BoringSSL license is added only for the object files in the folder syso, which
+// an ordinary build does not link.
+func unusedBoringSSL(p part, where, text string) bool {
+	const folder = "src/crypto/internal/boring"
+	return strings.HasPrefix(p.name, "Go ") && where == folder+"/LICENSE" && !p.dirs[filepath.Join(p.root, filepath.FromSlash(folder+"/syso"))] &&
+		strings.Contains(text, "are covered by the usual Go license") &&
+		strings.Contains(text, "When building with GOEXPERIMENT=boringcrypto, the following applies.")
 }
 
 // clean removes only invisible differences.
